@@ -97,6 +97,9 @@ main { padding-top: 16px; }
 .content { display: flex; flex-direction: column; gap: 2px; max-width: 560px; }
 .src { color: var(--muted); }
 .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fulltext { margin: 2px 0; padding: 8px 10px; max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px ui-monospace, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.morebtn { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--accent, #6aa3ff); font-size: 12px; cursor: pointer; }
+.morebtn:hover { text-decoration: underline; }
 .badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; color: #fff; white-space: nowrap; }
 .badge.k-System { background: var(--k-System); }
 .badge.k-User { background: var(--k-User); }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   createColumnHelper,
   flexRender,
@@ -7,11 +7,70 @@ import {
   useReactTable,
   type SortingState,
 } from "@tanstack/react-table";
-import type { NodeRow, PlanItem } from "./api";
+import { api, type NodeRow, type PlanItem } from "./api";
 import Controls from "./Controls";
 import { fmtTokens, KINDS } from "./format";
 
 const col = createColumnHelper<NodeRow>();
+
+/** The list only carries a short preview, so "Show more" loads the full text of that one node. */
+function ContentCell({ n }: { n: NodeRow }) {
+  const line = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [full, setFull] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  // Offer the toggle only when there is more to see: the line is cut off, or the server shortened it.
+  useLayoutEffect(() => {
+    const el = line.current;
+    setClipped(!!el && (el.scrollWidth > el.clientWidth || n.preview.length >= 200 || n.preview.includes("\n")));
+  }, [n.preview]);
+
+  // Reload when the text changes (an edit, or the agent resending it); drop stale text while loading.
+  useLayoutEffect(() => {
+    if (!open) return;
+    let live = true;
+    setErr(null);
+    api.nodeDetail(n.id).then(
+      (d) => live && setFull(d.override ?? d.content),
+      (e) => live && setErr(String(e.message ?? e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [open, n.id, n.edited, n.tokens]);
+
+  const toggle = () => {
+    if (open) setFull(null);
+    setOpen(!open);
+  };
+
+  return (
+    <div className="content">
+      {n.source && <code className="src">{n.source}</code>}
+      {n.edited && (
+        <span className="editedtag" title="You replaced what the model sees for this node">
+          edited
+        </span>
+      )}
+      {open ? (
+        <pre className="fulltext" tabIndex={0} aria-label="Full content">
+          {err ? `Could not load the full text: ${err}` : full ?? "Loading…"}
+        </pre>
+      ) : (
+        <span ref={line} className="preview">
+          {n.preview || <em className="muted">(empty)</em>}
+        </span>
+      )}
+      {(clipped || open) && (
+        <button type="button" className="morebtn" aria-expanded={open} onClick={toggle}>
+          {open ? "Show less" : "Show more"}
+        </button>
+      )}
+    </div>
+  );
+}
 const isNum = (def: unknown) => (def as { meta?: { num?: boolean } }).meta?.num ?? false;
 
 export default function ContextList({
@@ -53,13 +112,7 @@ export default function ContextList({
         id: "content",
         header: "Content",
         enableSorting: false,
-        cell: ({ row: { original: n } }) => (
-          <div className="content">
-            {n.source && <code className="src">{n.source}</code>}
-            {n.edited && <span className="editedtag" title="You replaced what the model sees for this node">edited</span>}
-            <span className="preview">{n.preview || <em className="muted">(empty)</em>}</span>
-          </div>
-        ),
+        cell: ({ row: { original: n } }) => <ContentCell n={n} />,
       }),
       col.accessor("tokens", { header: "Tokens", cell: (c) => fmtTokens(c.getValue()), meta: { num: true } }),
       col.accessor("first_seen_turn", {
