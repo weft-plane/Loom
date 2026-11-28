@@ -1,8 +1,41 @@
 use loom_server::gateway;
 use std::{net::SocketAddr, sync::Arc};
 
+const USAGE: &str = "loom: a control plane for agent context
+
+USAGE:
+    loom [--version | --help]
+
+Loom is configured with environment variables:
+    LOOM_LISTEN                 address to listen on (default 127.0.0.1:7070)
+    LOOM_ANTHROPIC_UPSTREAM     upstream for Anthropic-style paths (default https://api.anthropic.com)
+    LOOM_OPENAI_UPSTREAM        upstream for OpenAI-style paths (default https://api.openai.com)
+    LOOM_DB                     SQLite file for recorded sessions (default loom.db)
+    LOOM_SUMMARIZER_MODEL       model used for summaries (see the README for the other LOOM_SUMMARIZER_* variables)
+    LOOM_OTLP_ENDPOINT          OpenTelemetry collector to export traces to (default: none)
+    RUST_LOG                    log filter (default loom_server=info)
+
+Then point an agent at it: ANTHROPIC_BASE_URL=http://localhost:7070, or OPENAI_BASE_URL=http://localhost:7070/v1.
+Web UI: http://localhost:7070   Metrics: http://localhost:7070/metrics
+";
+
 #[tokio::main]
 async fn main() {
+    if let Some(arg) = std::env::args().nth(1) {
+        match arg.as_str() {
+            "-V" | "--version" => println!("loom {}", env!("CARGO_PKG_VERSION")),
+            "-h" | "--help" => print!("{USAGE}"),
+            other => {
+                eprintln!(
+                    "loom: unknown argument {other:?}
+
+{USAGE}"
+                );
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "loom_server=info".into()),

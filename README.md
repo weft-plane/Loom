@@ -22,9 +22,29 @@ It works with any agent framework without code changes: point the agent's base U
 
 Token counts are estimates (about 1 token per 4 characters). Plans use real summary sizes once a summary exists and estimates before that.
 
+## Install
+
+**Prebuilt binary.** Download the archive for your system from the [releases page](https://github.com/AdityaShome/Loom/releases) (Linux x86-64, macOS Intel and Apple silicon, Windows x86-64), check it against the `.sha256` file, unpack it and run `loom`.
+
+**Container.**
+
+```sh
+docker run -d --name loom -p 127.0.0.1:7070:7070 -v loom-data:/data ghcr.io/adityashome/loom:latest
+```
+
+Publish the port on `127.0.0.1` as shown: the control API has no authentication. Settings are the usual `LOOM_*` environment variables (`-e LOOM_ANTHROPIC_UPSTREAM=...`), and the database lives in the `/data` volume. From inside a container, an agent or an Ollama on the host is reached at `host.docker.internal`.
+
+**With Cargo.**
+
+```sh
+cargo install --git https://github.com/AdityaShome/Loom loom-server --locked
+```
+
+This builds the web UI too when Node.js is installed (without it you get a working binary with no UI and a build warning). `loom --version` and `loom --help` work; everything else is configured through environment variables.
+
 ## Quick start
 
-Requires a recent Rust toolchain and Node.js.
+From a checkout; requires a recent Rust toolchain and Node.js.
 
 ```sh
 # 1. Build the web UI (it is embedded into the binary)

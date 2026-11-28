@@ -23,6 +23,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 (cd ui && npm run typecheck && npm test && npm run build)
 python examples/test_agent.py   # the example agent's safety rules
+python sdk/python/tests/test_unit.py   # the Python SDK (LOOM_BIN=target/debug/loom adds the end-to-end tests)
 ```
 
 `cargo fmt` fixes formatting (settings are in `rustfmt.toml`).
@@ -32,6 +33,7 @@ python examples/test_agent.py   # the example agent's safety rules
 - `crates/loom-core`: data model, normalization, graph, policy and rewriter. **No IO**, so logic here must stay pure and unit- or property-testable.
 - `crates/loom-store`: SQLite persistence. Schema changes are new files in `migrations/`; never edit a migration that has shipped.
 - `crates/loom-server`: gateway, enforce pipeline, summarizer, control API and the embedded UI.
+- `sdk/python`: the Python client. Standard library only; keep it that way.
 - `ui`: React + Vite. `npm run dev` serves on :5173 and proxies `/api` and `/ws` to a running Loom on :7070.
 
 ## Guidelines

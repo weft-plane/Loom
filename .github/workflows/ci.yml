@@ -73,6 +73,20 @@ jobs:
       - name: Against a real Loom and the real clients
         run: LOOM_BIN=target/debug/loom python sdk/python/tests/test_e2e.py
 
+  docker:
+    name: Container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t loom:ci .
+      - name: Smoke test the image
+        run: |
+          docker run -d --name loom -p 127.0.0.1:7070:7070 loom:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:7070/metrics | grep -q loom_requests_total && break; sleep 1; done
+          curl -sf http://127.0.0.1:7070/metrics | grep -q loom_requests_total
+          curl -sf http://127.0.0.1:7070/ | grep -q '<div id="root">'
+          docker logs loom
+
   release-build:
     name: Release build with embedded UI
     runs-on: ubuntu-latest
