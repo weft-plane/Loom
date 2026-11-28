@@ -15,6 +15,7 @@ use loom_store::Store;
 use tokio::sync::broadcast::Sender;
 
 use crate::{
+    embeddings::Embedder,
     gateway::Event,
     summarizer::{Creds, Summarizer},
 };
@@ -35,9 +36,11 @@ pub struct Enforced {
 }
 
 /// Run one request through the full pipeline: ingest, plan, summaries, rewrite, validate.
+#[allow(clippy::too_many_arguments)]
 pub async fn enforce(
     store: &Arc<Store>,
     summarizer: Option<&Arc<Summarizer>>,
+    embedder: Option<&Arc<Embedder>>,
     events: &Sender<Event>,
     provider: Provider,
     session: &str,
@@ -70,6 +73,11 @@ pub async fn enforce(
         data.input.nodes.iter().zip(&norm.msgs).all(|(n, m)| n.kind == m.kind),
         "stored nodes do not line up with the request"
     );
+
+    // Meaning as well as shared words, when an embeddings model is configured and answers in time.
+    if let Some(e) = embedder {
+        data.input.semantic = e.semantic_scores(session, &data.input, true).await;
+    }
 
     let t_load = t0.elapsed();
 

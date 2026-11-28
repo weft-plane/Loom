@@ -16,8 +16,10 @@ use sqlx::{
 };
 use tokio::sync::Mutex;
 
+mod embeddings;
 mod knowledge;
 mod learning;
+pub use embeddings::{NodeVector, Pending, EMBED_CHARS};
 pub use knowledge::{Entity, EntityPatch, Fact, FactPatch, KgError, Knowledge, NodeDetail};
 pub use learning::{Choice, ChoiceCounts};
 
@@ -827,6 +829,7 @@ impl Store {
                 provider,
                 // Edited text is the user's: it can be kept or dropped, never replaced by a summary.
                 no_summary,
+                semantic: Default::default(),
             },
             summaries: summaries.into_iter().map(|(k, v)| (k, v.0)).collect(),
             overrides,

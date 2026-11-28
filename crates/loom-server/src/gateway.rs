@@ -28,6 +28,7 @@ use loom_core::{
 use loom_store::Store;
 
 use crate::{
+    embeddings::{EmbedConfig, Embedder},
     summarizer::{Creds, Summarizer, SummarizerConfig},
     telemetry::{self, Capture, OtlpConfig, RequestRecord, Telemetry},
 };
@@ -40,6 +41,7 @@ pub struct State {
     openai: String,
     pub store: Option<Arc<Store>>,
     pub summarizer: Option<Arc<Summarizer>>,
+    pub embedder: Option<Arc<Embedder>>,
     pub telemetry: Arc<Telemetry>,
     /// Live events for WebSocket subscribers.
     pub events: tokio::sync::broadcast::Sender<Event>,
@@ -68,6 +70,7 @@ impl State {
             openai: openai.trim_end_matches('/').to_string(),
             store: None,
             summarizer: None,
+            embedder: None,
             telemetry: Arc::new(Telemetry::default()),
             events: tokio::sync::broadcast::channel(256).0,
         }
@@ -82,6 +85,13 @@ impl State {
     pub fn with_summarizer(mut self, cfg: SummarizerConfig) -> Self {
         let store = self.store.clone().expect("with_store must be called before with_summarizer");
         self.summarizer = Some(Arc::new(Summarizer::new(cfg, store)));
+        self
+    }
+
+    /// Score relevance by meaning and link similar nodes (needs a store for the vector cache).
+    pub fn with_embeddings(mut self, cfg: EmbedConfig) -> Self {
+        let store = self.store.clone().expect("with_store must be called before with_embeddings");
+        self.embedder = Some(Arc::new(Embedder::new(cfg, store, self.events.clone())));
         self
     }
 
@@ -260,8 +270,17 @@ async fn proxy(AxState(st): AxState<Arc<State>>, req: Request) -> Response {
         mode = store.session_mode(&sid).await.ok().flatten().unwrap_or_else(|| "Observe".into());
         let enforcing = mode == "Enforce";
         if enforcing {
-            match crate::enforce::enforce(&store, st.summarizer.as_ref(), &st.events, provider, &sid, &body, &creds)
-                .await
+            match crate::enforce::enforce(
+                &store,
+                st.summarizer.as_ref(),
+                st.embedder.as_ref(),
+                &st.events,
+                provider,
+                &sid,
+                &body,
+                &creds,
+            )
+            .await
             {
                 Ok(done) => {
                     tracing::info!(
@@ -289,11 +308,14 @@ async fn proxy(AxState(st): AxState<Arc<State>>, req: Request) -> Response {
                     tracing::warn!(session = %sid, error = %e, "enforce failed; forwarding the original request")
                 }
             }
+            if let Some(emb) = &st.embedder {
+                emb.refresh(sid.clone());
+            }
         } else {
             let (body, events, summarizer) = (body.clone(), st.events.clone(), st.summarizer.clone());
-            let (telemetry, info) = (st.telemetry.clone(), info.clone());
+            let (telemetry, info, embedder) = (st.telemetry.clone(), info.clone(), st.embedder.clone());
             tokio::spawn(async move {
-                record(store, summarizer, events, telemetry, info, provider, sid, body, creds).await
+                record(store, summarizer, embedder, events, telemetry, info, provider, sid, body, creds).await
             });
         }
     }
@@ -387,6 +409,7 @@ fn ingest_provider(method: &axum::http::Method, path: &str) -> Option<Provider> 
 async fn record(
     store: Arc<Store>,
     summarizer: Option<Arc<Summarizer>>,
+    embedder: Option<Arc<Embedder>>,
     events: tokio::sync::broadcast::Sender<Event>,
     telemetry: Arc<Telemetry>,
     info: SharedInfo,
@@ -414,6 +437,9 @@ async fn record(
                 %session, turn = r.turn, messages = r.total, new = r.new, missing = r.missing, tokens = r.tokens,
                 "ingested"
             );
+            if let Some(emb) = &embedder {
+                emb.refresh(session.clone());
+            }
             // In Suggest mode, get summaries ready before they are needed.
             if let Some(sum) = summarizer {
                 if matches!(store.session_mode(&session).await, Ok(Some(m)) if m == "Suggest") {

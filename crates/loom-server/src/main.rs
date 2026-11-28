@@ -12,6 +12,7 @@ Loom is configured with environment variables:
     LOOM_OPENAI_UPSTREAM        upstream for OpenAI-style paths (default https://api.openai.com)
     LOOM_DB                     SQLite file for recorded sessions (default loom.db)
     LOOM_SUMMARIZER_MODEL       model used for summaries (see the README for the other LOOM_SUMMARIZER_* variables)
+    LOOM_EMBEDDINGS_MODEL       embeddings model for relevance by meaning (with LOOM_EMBEDDINGS_URL, _API_KEY)
     LOOM_OTLP_ENDPOINT          OpenTelemetry collector to export traces to (default: none)
     RUST_LOG                    log filter (default loom_server=info)
 
@@ -69,6 +70,12 @@ async fn main() {
             }
         }
         Err(e) => tracing::error!(%db, error = %e, "store unavailable; proxying without recording"),
+    }
+    if state.store.is_some() {
+        if let Some(cfg) = loom_server::embeddings::EmbedConfig::from_env(&openai) {
+            tracing::info!(model = %cfg.model, url = %cfg.url, "embeddings enabled: relevance by meaning, similarity edges");
+            state = state.with_embeddings(cfg);
+        }
     }
     if let Some(cfg) = loom_server::telemetry::OtlpConfig::from_env() {
         tracing::info!(url = %cfg.url, "exporting OpenTelemetry traces");

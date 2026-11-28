@@ -26,7 +26,7 @@ str_enum!(
 str_enum!(
     /// Edge direction: ToolPair call -> result; Follows later -> earlier;
     /// Supersedes newer -> older; RefersTo referrer -> referenced.
-    EdgeKind { ToolPair, Follows, RefersTo, Supersedes, SummaryOf, DerivedFrom }
+    EdgeKind { ToolPair, Follows, RefersTo, Supersedes, SummaryOf, DerivedFrom, Similar }
 );
 str_enum!(
     /// What to do with a node when building the next request.

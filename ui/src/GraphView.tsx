@@ -8,11 +8,12 @@ type GroupBy = "turn" | "tool" | "none";
 const COL_W = 150;
 const ROW_H = 62;
 const AUTO_COLLAPSE_ABOVE = 150;
-const EDGE_KINDS: EdgeKind[] = ["ToolPair", "Supersedes", "RefersTo", "Follows"];
+const EDGE_KINDS: EdgeKind[] = ["ToolPair", "Supersedes", "RefersTo", "Similar", "Follows"];
 const EDGE_HELP: Record<string, string> = {
   ToolPair: "tool call ↔ result (must stay together)",
   Supersedes: "newer read replaces older",
   RefersTo: "mentions an earlier file",
+  Similar: "says nearly the same thing (needs LOOM_EMBEDDINGS_MODEL)",
   Follows: "turn order",
 };
 
@@ -37,7 +38,7 @@ function groupKeys(nodes: NodeRow[], edges: Edge[], by: GroupBy): Map<string, st
 export default function GraphView({ sessionId, tick, latest }: { sessionId: string; tick: number; latest: number }) {
   const { data, error } = useLoad(() => api.graph(sessionId), [sessionId, tick]);
   const [groupBy, setGroupBy] = useState<GroupBy>("turn");
-  const [showEdges, setShowEdges] = useState<Record<string, boolean>>({ ToolPair: true, Supersedes: true, RefersTo: true, Follows: false });
+  const [showEdges, setShowEdges] = useState<Record<string, boolean>>({ ToolPair: true, Supersedes: true, RefersTo: true, Similar: true, Follows: false });
   const [collapsed, setCollapsed] = useState<Set<string> | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -183,6 +184,7 @@ export default function GraphView({ sessionId, tick, latest }: { sessionId: stri
       { selector: "edge", style: { width: 1.5, "curve-style": "bezier", "target-arrow-shape": "triangle", "arrow-scale": 0.8, opacity: 0.8 } },
       { selector: "edge[kind = 'ToolPair']", style: { "line-color": css("--e-ToolPair"), "target-arrow-color": css("--e-ToolPair"), width: 2.5 } },
       { selector: "edge[kind = 'Supersedes']", style: { "line-color": css("--e-Supersedes"), "target-arrow-color": css("--e-Supersedes"), "line-style": "dashed" } },
+      { selector: "edge[kind = 'Similar']", style: { "line-color": css("--e-Similar"), "target-arrow-color": css("--e-Similar"), "target-arrow-shape": "none", "line-style": "dashed", width: 2 } },
       { selector: "edge[kind = 'RefersTo']", style: { "line-color": css("--e-RefersTo"), "target-arrow-color": css("--e-RefersTo"), "line-style": "dotted", width: 2 } },
       { selector: "edge[kind = 'Follows']", style: { "line-color": css("--e-Follows"), "target-arrow-color": css("--e-Follows"), width: 1, opacity: 0.5 } },
       { selector: "edge.hl", style: { width: 4, opacity: 1 } },

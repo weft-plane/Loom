@@ -135,6 +135,7 @@ main { padding-top: 16px; }
   --e-Supersedes: #dc2626;
   --e-RefersTo: #2563eb;
   --e-Follows: #a8a29e;
+  --e-Similar: #9333ea;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -143,6 +144,7 @@ main { padding-top: 16px; }
     --e-Supersedes: #f87171;
     --e-RefersTo: #60a5fa;
     --e-Follows: #57534e;
+    --e-Similar: #c084fc;
   }
 }
 .graph-wrap { display: grid; grid-template-columns: 1fr 300px; gap: 12px; align-items: start; }
@@ -158,6 +160,7 @@ main { padding-top: 16px; }
 .rels .preview { flex: 1; min-width: 0; }
 .ekind { font-size: 11px; font-weight: 600; white-space: nowrap; }
 .ekind.ToolPair { color: var(--e-ToolPair); }
+.ekind.Similar { color: var(--e-Similar); }
 .ekind.Supersedes { color: var(--e-Supersedes); }
 .ekind.RefersTo { color: var(--e-RefersTo); }
 .ekind.Follows { color: var(--muted); }

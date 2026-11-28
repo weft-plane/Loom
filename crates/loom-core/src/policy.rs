@@ -117,6 +117,10 @@ pub struct PolicyInput {
     /// Nodes whose summary is unavailable (not ready in time, or failed): they
     /// can only be kept or dropped.
     pub no_summary: HashSet<String>,
+    /// Cosine similarity between each node's embedding and the latest user message's, for the nodes
+    /// that have one. Empty when embeddings are not configured or not ready: scoring then uses
+    /// keyword overlap alone.
+    pub semantic: HashMap<String, f32>,
 }
 
 // ---------------------------------------------------------------- outputs
@@ -280,10 +284,15 @@ pub fn node_features(inp: &PolicyInput) -> Vec<Features> {
                 importance: n.importance.clamp(0.0, 1.0),
                 recency: (-age / w.tau.max(0.01)).exp(),
                 refs: (*refs.get(n.id.as_str()).unwrap_or(&0) as f32 / 3.0).min(1.0),
-                relevance: if query.is_empty() {
-                    0.0
-                } else {
-                    (words(&n.content).intersection(&query).count() as f32 / query.len() as f32).min(1.0)
+                // Meaning can only add to word overlap, never take away from it.
+                relevance: {
+                    let keyword = if query.is_empty() {
+                        0.0
+                    } else {
+                        (words(&n.content).intersection(&query).count() as f32 / query.len() as f32).min(1.0)
+                    };
+                    let meaning = inp.semantic.get(&n.id).map(|c| crate::embed::semantic_relevance(*c)).unwrap_or(0.0);
+                    keyword.max(meaning)
                 },
                 superseded: if superseded.contains(n.id.as_str()) { 1.0 } else { 0.0 },
             }
@@ -673,6 +682,7 @@ mod tests {
             rules: vec![],
             provider: Provider::Anthropic,
             no_summary: HashSet::new(),
+            semantic: HashMap::new(),
         }
     }
 
@@ -1056,11 +1066,51 @@ mod tests {
             rules,
             provider,
             no_summary,
+            semantic: HashMap::new(),
         }
     }
 
     fn flags() -> impl Strategy<Value = Flags> {
         (any::<bool>(), any::<u8>(), any::<u8>(), any::<bool>(), any::<u16>(), any::<u8>(), any::<bool>())
+    }
+
+    #[test]
+    fn meaning_adds_to_word_overlap_but_never_removes_it() {
+        // The question is about a "car"; one node says "automobile" (no shared word), one is unrelated.
+        let nodes = vec![
+            node("q", NodeKind::User, 10, 0, "fix my car problem"),
+            node("auto", NodeKind::Assistant, 10, 0, "the automobile engine overheated"),
+            node("junk", NodeKind::Assistant, 10, 0, "weather lunch holiday banana"),
+            node("same", NodeKind::Assistant, 10, 0, "my car problem is the radiator"),
+        ];
+        let mut inp = input(nodes, vec![], 10_000, 0);
+        let plain = score_nodes(&inp);
+        assert_eq!(plain[1], plain[2], "without embeddings the automobile node looks as unrelated as the junk");
+
+        inp.semantic =
+            HashMap::from([("auto".to_string(), 0.9), ("junk".to_string(), 0.05), ("same".to_string(), 0.2)]);
+        let s = score_nodes(&inp);
+        assert!(s[1] > s[2] + 0.5, "meaning lifts the automobile node: {} vs {}", s[1], s[2]);
+        assert_eq!(s[2], plain[2], "a low similarity adds nothing");
+        assert_eq!(
+            s[3], plain[3],
+            "and a node with shared words keeps its keyword relevance when the embedding is lukewarm"
+        );
+        // Features show it too, so learning sees the same thing the policy does.
+        assert!(node_features(&inp)[1].relevance > 0.8);
+    }
+
+    #[test]
+    fn no_embeddings_means_exactly_the_old_scores() {
+        let nodes = vec![
+            node("q", NodeKind::User, 10, 3, "explain the parser tokenizer"),
+            node("a", NodeKind::Assistant, 10, 1, "the parser splits tokens"),
+            node("b", NodeKind::ToolResult, 10, 2, "unrelated output"),
+        ];
+        let inp = input(nodes, vec![], 10_000, 3);
+        let mut with_empty = inp.clone();
+        with_empty.semantic = HashMap::new();
+        assert_eq!(score_nodes(&inp), score_nodes(&with_empty));
     }
 
     proptest! {

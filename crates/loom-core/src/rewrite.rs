@@ -418,6 +418,7 @@ mod tests {
             rules: vec![],
             provider,
             no_summary: overrides.keys().cloned().collect(),
+            semantic: Default::default(),
         };
         let p = plan(&inp);
         assert_eq!(validate_plan(&inp, &p), Ok(()));

@@ -1,6 +1,7 @@
 //! Pure logic for Loom. No IO.
 
 pub mod agents;
+pub mod embed;
 pub mod graph;
 pub mod knowledge;
 pub mod learn;

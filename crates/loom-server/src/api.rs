@@ -188,7 +188,10 @@ async fn plan(AxState(st): AxState<Arc<State>>, Path(id): Path<String>) -> Respo
             return Ok(None);
         };
         let notes_tokens = data.memory_tokens;
-        let inp = data.input;
+        let mut inp = data.input;
+        if let Some(e) = &st.embedder {
+            inp.semantic = e.semantic_scores(&id, &inp, false).await;
+        }
         Ok(Some(PlanResponse {
             plan: policy::plan(&inp),
             mode: settings.mode,

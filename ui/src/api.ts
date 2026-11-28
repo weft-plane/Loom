@@ -73,7 +73,7 @@ export type Turn = {
   nodes: number;
 };
 export type Diff = { added: string[]; removed: string[] };
-export type EdgeKind = "ToolPair" | "Follows" | "RefersTo" | "Supersedes" | "SummaryOf" | "DerivedFrom";
+export type EdgeKind = "ToolPair" | "Follows" | "RefersTo" | "Supersedes" | "SummaryOf" | "DerivedFrom" | "Similar";
 export type Edge = { from: string; to: string; kind: EdgeKind; weight: number };
 export type Graph = { nodes: NodeRow[]; edges: Edge[] };
 export type LiveEvent = { type: string; turn: number; new: number; missing: number; tokens: number };
