@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { LiveEvent } from "./api";
+import { getToken, type LiveEvent } from "./api";
 
 /** Run `load` now and whenever `deps` change; expose a manual reload. */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
@@ -32,7 +32,10 @@ export function useLive(sessionId: string, onEvent: (e: LiveEvent) => void) {
     let stopped = false;
     const open = () => {
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
-      ws = new WebSocket(`${proto}//${location.host}/ws/sessions/${encodeURIComponent(sessionId)}`);
+      // Browsers cannot set headers on a WebSocket, so the token goes in the URL (this route only).
+      const token = getToken();
+      const query = token ? `?token=${encodeURIComponent(token)}` : "";
+      ws = new WebSocket(`${proto}//${location.host}/ws/sessions/${encodeURIComponent(sessionId)}${query}`);
       ws.onopen = () => {
         delay = 500;
         setConnected(true);

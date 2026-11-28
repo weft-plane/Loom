@@ -253,3 +253,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 .learning .learnbtns { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .learning .learnnote { color: var(--accent); }
 .learning button.armed { background: #7f1d1d; color: #fff; border-color: #ef4444; }
+
+/* token prompt */
+.tokengate { max-width: 380px; margin: 60px auto; padding: 22px 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); display: flex; flex-direction: column; gap: 10px; }
+.tokengate h2 { margin: 0; font-size: 18px; }
+.tokengate label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.tokengate input { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }

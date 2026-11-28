@@ -16,6 +16,7 @@ class FakeLoom:
 
     def __init__(self):
         self.seen = []
+        self.headers = []
         self.routes = {}
         outer = self
 
@@ -24,6 +25,7 @@ class FakeLoom:
                 n = int(self.headers.get("content-length") or 0)
                 body = json.loads(self.rfile.read(n)) if n else None
                 outer.seen.append((self.command, self.path, body))
+                outer.headers.append(dict(self.headers))
                 status, payload = outer.routes.get((self.command, self.path.split("?")[0]), (404, "not found"))
                 data = b"" if payload is None else (payload if isinstance(payload, str) else json.dumps(payload)).encode()
                 self.send_response(status)
@@ -100,6 +102,33 @@ class SdkTests(unittest.TestCase):
         self.api.ensure_session("h", parent="lead", agent="helper")
         self.assertEqual(self.last()[2], {"id": "h", "parent": "lead", "agent": "helper"})
         self.assertEqual(self.api.family("h")["root"], "lead")
+
+    def test_a_token_is_sent_on_control_calls_and_the_proxy_header(self):
+        self.fake.routes[("GET", "/api/sessions")] = (200, [])
+        loom.Loom(self.fake.url, token="alice-secret-1").sessions()
+        sent = {k.lower(): v for k, v in self.fake.headers[-1].items()}
+        self.assertEqual(sent.get("authorization"), "Bearer alice-secret-1")
+        self.api.sessions()  # no token configured
+        self.assertNotIn("authorization", {k.lower() for k in self.fake.headers[-1]})
+        self.assertEqual(loom.client_kwargs("s", token="tok-123456")["default_headers"]["x-loom-token"], "tok-123456")
+        self.assertNotIn("x-loom-token", loom.client_kwargs("s")["default_headers"])
+
+    def test_the_token_can_come_from_the_environment(self):
+        os.environ["LOOM_TOKEN"] = " env-token-1 "
+        self.addCleanup(os.environ.pop, "LOOM_TOKEN")
+        self.assertEqual(loom.Loom(self.fake.url).token, "env-token-1")
+        self.assertEqual(loom.client_kwargs("s")["default_headers"]["x-loom-token"], "env-token-1")
+        self.assertEqual(loom.Loom(self.fake.url, token="explicit-1").token, "explicit-1", "an argument wins")
+
+    def test_a_refused_token_says_what_to_do(self):
+        self.fake.routes[("GET", "/api/sessions")] = (401, "loom: a valid token is required")
+        with self.assertRaises(loom.LoomError) as cm:
+            self.api.sessions()
+        self.assertEqual(cm.exception.status, 401)
+        self.assertIn("LOOM_TOKEN", str(cm.exception))
+        with self.assertRaises(loom.LoomError) as cm:
+            loom.Loom(self.fake.url, token="wrong-token-1").sessions()
+        self.assertIn("not accepted", str(cm.exception))
 
     def test_wrap_adds_v1_for_openai_clients(self):
         class OpenAI:

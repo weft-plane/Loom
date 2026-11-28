@@ -81,9 +81,14 @@ jobs:
       - run: docker build -t loom:ci .
       - name: Smoke test the image
         run: |
-          docker run -d --name loom -p 127.0.0.1:7070:7070 loom:ci
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:7070/metrics | grep -q loom_requests_total && break; sleep 1; done
-          curl -sf http://127.0.0.1:7070/metrics | grep -q loom_requests_total
+          # It must refuse to start on all interfaces without a token...
+          ! docker run --rm loom:ci
+          docker run -d --name loom -p 127.0.0.1:7070:7070 -e LOOM_API_TOKEN=ci-token-12345 loom:ci
+          auth='Authorization: Bearer ci-token-12345'
+          for i in $(seq 1 30); do curl -sf -H "$auth" http://127.0.0.1:7070/metrics | grep -q loom_requests_total && break; sleep 1; done
+          curl -sf -H "$auth" http://127.0.0.1:7070/metrics | grep -q loom_requests_total
+          # ...and then protect the API but not the UI.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7070/api/sessions)" = 401
           curl -sf http://127.0.0.1:7070/ | grep -q '<div id="root">'
           docker logs loom
 

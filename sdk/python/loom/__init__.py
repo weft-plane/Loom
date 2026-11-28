@@ -21,9 +21,11 @@ from .client import (
     DEFAULT_URL,
     PARENT_HEADER,
     SESSION_HEADER,
+    TOKEN_HEADER,
     Loom,
     LoomError,
     NoMatch,
+    default_token,
     default_url,
 )
 
@@ -37,6 +39,7 @@ __all__ = [
     "SESSION_HEADER",
     "PARENT_HEADER",
     "AGENT_HEADER",
+    "TOKEN_HEADER",
     "wrap",
     "client_kwargs",
     "sessions",
@@ -72,6 +75,7 @@ def client_kwargs(
     url: Optional[str] = None,
     parent: Optional[str] = None,
     agent: Optional[str] = None,
+    token: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Keyword arguments that point an SDK client at Loom and name the session:
 
@@ -89,6 +93,9 @@ def client_kwargs(
     base = (url or default_url()).rstrip("/")
     base_url = base + "/v1" if provider.lower() == "openai" else base
     headers = {SESSION_HEADER: session}
+    # Only checked by a Loom started with LOOM_PROTECT_PROXY; otherwise it is ignored and never forwarded.
+    if token or default_token():
+        headers[TOKEN_HEADER] = token or default_token() or ""
     if parent:
         headers[PARENT_HEADER] = parent
     if agent:
@@ -103,6 +110,7 @@ def wrap(
     url: Optional[str] = None,
     parent: Optional[str] = None,
     agent: Optional[str] = None,
+    token: Optional[str] = None,
 ) -> Any:
     """Return a copy of an Anthropic or OpenAI client whose requests go through Loom under ``session``.
     The original client is not changed, and its API key and other settings carry over. Give ``parent``
@@ -114,7 +122,7 @@ def wrap(
             "loom.client_kwargs(session) instead"
         )
     provider = "openai" if _is_openai(client) else "anthropic"
-    return copy(**client_kwargs(session, provider=provider, url=url, parent=parent, agent=agent))
+    return copy(**client_kwargs(session, provider=provider, url=url, parent=parent, agent=agent, token=token))
 
 
 # Module-level shortcuts use a client for the default URL; create a ``Loom(url=...)`` for another one.

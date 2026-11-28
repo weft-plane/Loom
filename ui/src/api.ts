@@ -150,12 +150,51 @@ export type Knowledge = {
 export type NodeDetail = NodeRow & { content: string; override: string | null };
 export type MatchResult = { count: number; tokens: number; ids: string[] };
 
+/** The access token, kept for this browser tab only (never in a long-lived store). */
+const TOKEN_KEY = "loom_token";
+export const getToken = (): string | null => {
+  try {
+    return sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+};
+export const setToken = (t: string | null) => {
+  try {
+    if (t) sessionStorage.setItem(TOKEN_KEY, t);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* private mode: the token then lasts until the page is reloaded */
+  }
+};
+/** Fired when the server answers 401, so the app can ask for a token. */
+export const AUTH_EVENT = "loom-auth-required";
+
+/** Request headers: JSON when there is a body, and the token when we have one. */
+export function headers(json: boolean): Record<string, string> {
+  const h: Record<string, string> = {};
+  if (json) h["content-type"] = "application/json";
+  const t = getToken();
+  if (t) h.authorization = `Bearer ${t}`;
+  return h;
+}
+
+/** Whether the server accepts this token (or needs none). */
+export async function tokenWorks(token: string | null): Promise<boolean> {
+  const r = await fetch("/api/sessions", { headers: token ? { authorization: `Bearer ${token}` } : {} });
+  return r.status !== 401;
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const r = await fetch(path, {
     method,
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    headers: headers(body !== undefined),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (r.status === 401) {
+    window.dispatchEvent(new Event(AUTH_EVENT));
+    throw new Error("A token is required");
+  }
   if (!r.ok) throw new Error((await r.text()) || `${method} ${path}: ${r.status}`);
   return r.status === 204 ? (undefined as T) : r.json();
 }

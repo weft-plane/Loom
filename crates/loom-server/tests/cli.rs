@@ -31,3 +31,32 @@ fn an_unknown_argument_is_an_error_not_a_silent_start() {
     assert_eq!(o.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&o.stderr).contains("unknown argument"));
 }
+
+fn run_with(env: &[(&str, &str)]) -> std::process::Output {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_loom"));
+    c.env_remove("LOOM_API_TOKEN").env_remove("LOOM_ALLOW_INSECURE").env_remove("LOOM_PROTECT_PROXY");
+    for (k, v) in env {
+        c.env(k, v);
+    }
+    c.output().unwrap()
+}
+
+#[test]
+fn it_refuses_to_listen_on_the_network_without_a_token() {
+    let o = run_with(&[("LOOM_LISTEN", "0.0.0.0:0")]);
+    assert_eq!(o.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("refusing to listen") && err.contains("LOOM_API_TOKEN"), "{err}");
+}
+
+#[test]
+fn a_weak_or_unusable_token_setting_stops_it_starting() {
+    for env in [
+        vec![("LOOM_API_TOKEN", "short")],
+        vec![("LOOM_PROTECT_PROXY", "1")], // nothing to check against
+    ] {
+        let o = run_with(&env);
+        assert_eq!(o.status.code(), Some(2), "{env:?}");
+        assert!(!String::from_utf8_lossy(&o.stderr).is_empty());
+    }
+}

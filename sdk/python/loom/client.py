@@ -13,6 +13,7 @@ DEFAULT_URL = "http://127.0.0.1:7070"
 SESSION_HEADER = "x-loom-session"
 PARENT_HEADER = "x-loom-parent-session"
 AGENT_HEADER = "x-loom-agent"
+TOKEN_HEADER = "x-loom-token"
 
 _KINDS = {
     "system": "System",
@@ -44,6 +45,11 @@ def default_url() -> str:
     return os.environ.get("LOOM_URL", DEFAULT_URL).rstrip("/")
 
 
+def default_token() -> Optional[str]:
+    """The access token from ``LOOM_TOKEN``, for a Loom that was started with ``LOOM_API_TOKEN``."""
+    return os.environ.get("LOOM_TOKEN", "").strip() or None
+
+
 def _choose(value: str, table: Dict[str, str], what: str) -> str:
     key = str(value).replace("_", "").replace("-", "").replace(" ", "").lower()
     if key not in table:
@@ -54,9 +60,10 @@ def _choose(value: str, table: Dict[str, str], what: str) -> str:
 class Loom:
     """Talks to a running Loom. ``Loom().pin("my-session", match="architecture")``."""
 
-    def __init__(self, url: Optional[str] = None, timeout: float = 10.0):
+    def __init__(self, url: Optional[str] = None, timeout: float = 10.0, token: Optional[str] = None):
         self.url = (url or default_url()).rstrip("/")
         self.timeout = timeout
+        self.token = token or default_token()
 
     # -- transport ---------------------------------------------------------------------------
 
@@ -65,13 +72,19 @@ class Loom:
         if query:
             url += "?" + urllib.parse.urlencode({k: v for k, v in query.items() if v is not None})
         data = None if body is None else json.dumps(body).encode()
-        req = urllib.request.Request(url, data=data, method=method, headers={"content-type": "application/json"})
+        headers = {"content-type": "application/json"}
+        if self.token:
+            headers["authorization"] = f"Bearer {self.token}"
+        req = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace").strip()
             e.close()
+            if e.code == 401:
+                hint = "this Loom needs a token: set LOOM_TOKEN or pass token=" if not self.token else "the token was not accepted"
+                raise LoomError(f"{method} {path} failed: 401, {hint}", 401) from None
             raise LoomError(f"{method} {path} failed: {e.code} {detail}".rstrip(), e.code) from None
         except (urllib.error.URLError, OSError) as e:
             raise LoomError(f"cannot reach Loom at {self.url} ({e}); is it running? Set LOOM_URL if it is elsewhere") from None

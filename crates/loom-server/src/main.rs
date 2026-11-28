@@ -13,6 +13,9 @@ Loom is configured with environment variables:
     LOOM_DB                     SQLite file for recorded sessions (default loom.db)
     LOOM_SUMMARIZER_MODEL       model used for summaries (see the README for the other LOOM_SUMMARIZER_* variables)
     LOOM_EMBEDDINGS_MODEL       embeddings model for relevance by meaning (with LOOM_EMBEDDINGS_URL, _API_KEY)
+    LOOM_API_TOKEN              require this token (or alice:secret,bob:secret) for the control API; needed to listen beyond loopback
+    LOOM_PROTECT_PROXY=1        also require x-loom-token on proxied model requests
+    LOOM_ALLOW_INSECURE=1       listen beyond loopback without a token (only on a trusted network)
     LOOM_OTLP_ENDPOINT          OpenTelemetry collector to export traces to (default: none)
     RUST_LOG                    log filter (default loom_server=info)
 
@@ -52,7 +55,25 @@ async fn main() {
         .parse()
         .expect("LOOM_LISTEN must be host:port");
 
-    let mut state = gateway::State::new(anthropic.clone(), openai.clone());
+    let auth = match loom_server::auth::Auth::from_env() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("loom: {e}");
+            std::process::exit(2);
+        }
+    };
+    let allow_insecure = std::env::var("LOOM_ALLOW_INSECURE").is_ok_and(|v| matches!(v.as_str(), "1" | "true" | "yes"));
+    if let Err(e) = loom_server::auth::check_bind(listen, &auth, allow_insecure) {
+        eprintln!("loom: {e}");
+        std::process::exit(2);
+    }
+    if !listen.ip().is_loopback() && !auth.enabled() {
+        tracing::warn!(%listen, "listening beyond loopback with no authentication (LOOM_ALLOW_INSECURE is set)");
+    }
+    let mut state = gateway::State::new(anthropic.clone(), openai.clone()).with_auth(auth.clone());
+    if auth.enabled() {
+        tracing::info!("control API, live events and metrics require a token (LOOM_API_TOKEN)");
+    }
     let db = std::env::var("LOOM_DB").unwrap_or_else(|_| "loom.db".into());
     // Fail open: if the store can't open, keep proxying without recording.
     match loom_store::Store::open(&db).await {

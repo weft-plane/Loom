@@ -31,7 +31,7 @@ helper = loom.wrap(anthropic.Anthropic(), session="refactor-auth/search", parent
 loom.family("refactor-auth")      # every agent in the tree, with the context each one holds
 ```
 
-Loom is expected at `http://127.0.0.1:7070`. Set `LOOM_URL` or pass `url=` to use another address.
+Loom is expected at `http://127.0.0.1:7070`. Set `LOOM_URL` or pass `url=` to use another address. If it was started with `LOOM_API_TOKEN`, set `LOOM_TOKEN` (or pass `token=`): control calls send it as a bearer token, and `wrap` adds it as `x-loom-token` for a Loom that also protects the proxy (`LOOM_PROTECT_PROXY=1`).
 
 ## Control the context
 

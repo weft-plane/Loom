@@ -16,6 +16,7 @@ It works with any agent framework without code changes: point the agent's base U
 - **Summaries.** Produced by a model you configure, cached by content hash, and generated in the background: a request never waits longer than `LOOM_SUMMARIZER_TIMEOUT_MS` (default 300 ms). A summary that is not ready is skipped for that call (the node is kept if it fits, else dropped) and used on the next one.
 - **Prompt-cache friendly.** Decisions for the part of the request that was already sent are repeated, so the provider's prompt cache stays valid, unless the budget forces changes.
 - **Knowledge graph you can edit.** Loom extracts what an agent has seen and done into entities (goal, files, symbols, commands, errors) and facts about them ("this file defines these functions", "this command failed with this error"), each linked to the context node it came from. In the Knowledge tab you can add, change, link and delete things and facts. Tick a fact to **send it to the model**: in Enforce mode it is appended as a `[loom notes]` block to the end of the last user message, so the provider's prompt cache for everything before it is untouched, and its tokens are taken from the budget. You can also **replace the text of a context node** (Context tab, "Edit text"); the original is kept and "Use the original again" restores it. Nothing you add or edit reaches the model outside Enforce mode.
+- **Access control for sharing one Loom.** Set `LOOM_API_TOKEN` (one secret, or `alice:secret,bob:secret` for one per person) and the control API, live events and metrics need that token; the web UI asks for it. Loom refuses to listen beyond loopback without one. The model proxy stays open unless you set `LOOM_PROTECT_PROXY=1`, then agents send `x-loom-token`. See Privacy and security for what this does and does not give you.
 - **Detail-loss benchmark.** `cargo run --release -p loom-server --example detail_loss` plants facts in a long scripted task and measures which survive a sliding window, repeated compaction, and Loom under the same token budget. Results, method and limits are in [docs/detail-loss.md](docs/detail-loss.md).
 - **Relevance by meaning (optional).** Set `LOOM_EMBEDDINGS_MODEL` (any OpenAI-style `/v1/embeddings` server: OpenAI, Ollama, vLLM, llama.cpp) and Loom embeds each node in the background, cached by content hash, so a node about the "automobile engine" scores as relevant to a question about a "car" even though they share no words. Meaning only ever adds to word-overlap relevance, never lowers it. Nodes that say nearly the same thing get `Similar` edges (shown, and toggleable, in the Graph tab). If the embeddings server is missing, slow or wrong, scoring quietly uses word overlap, and Enforce never waits more than `LOOM_EMBEDDINGS_QUERY_TIMEOUT_MS` (default 400) for it.
 - **Learns your preferences.** Every pin, restore and forced Keep, Summarize or Drop is recorded with the node's score features at that moment. The Plan tab's "Learn from my choices" card fits the five scoring weights to them (a small logistic regression pulled towards the current weights, so a few clicks cannot swing anything), shows how well the old and new weights rank your choices, and changes nothing until you apply it to a session or as the default. It refuses weights that rank your choices worse than the current ones.
@@ -33,10 +34,11 @@ Token counts are estimates (about 1 token per 4 characters). Plans use real summ
 **Container.**
 
 ```sh
-docker run -d --name loom -p 127.0.0.1:7070:7070 -v loom-data:/data ghcr.io/adityashome/loom:latest
+docker run -d --name loom -p 127.0.0.1:7070:7070 -v loom-data:/data \
+  -e LOOM_API_TOKEN=pick-a-long-random-secret ghcr.io/adityashome/loom:latest
 ```
 
-Publish the port on `127.0.0.1` as shown: the control API has no authentication. Settings are the usual `LOOM_*` environment variables (`-e LOOM_ANTHROPIC_UPSTREAM=...`), and the database lives in the `/data` volume. From inside a container, an agent or an Ollama on the host is reached at `host.docker.internal`.
+Inside a container Loom listens on all interfaces, so it will not start without `LOOM_API_TOKEN` (or `LOOM_ALLOW_INSECURE=1` if you accept that). Publish the port on `127.0.0.1` as shown unless you want other machines to reach it, and put a TLS-terminating proxy in front if you do: tokens travel in clear text over plain HTTP. Settings are the usual `LOOM_*` environment variables (`-e LOOM_ANTHROPIC_UPSTREAM=...`), and the database lives in the `/data` volume. From inside a container, an agent or an Ollama on the host is reached at `host.docker.internal`.
 
 **With Cargo.**
 
@@ -91,6 +93,9 @@ Requests appear in the UI as sessions. To name a session explicitly, send an `x-
 | `LOOM_SUMMARIZER_API_KEY` | unset | Key for the summarizer. If unset, the triggering request's own credentials are reused when the provider matches (held in memory only) |
 | `LOOM_SUMMARIZER_TIMEOUT_MS` | `300` | How long a request may wait for summaries |
 | `LOOM_SUMMARIZER_EXTRA` | unset | JSON merged into the summarizer request body (default for Qwen3 models: `{"reasoning_effort":"none"}`) |
+| `LOOM_API_TOKEN` | unset | Token required for the control API, live events and metrics: `secret`, or `alice:secret,bob:secret` (each at least 8 characters). Needed to listen beyond loopback |
+| `LOOM_PROTECT_PROXY` | unset | `1` to also require `x-loom-token` on proxied model requests (needs `LOOM_API_TOKEN`) |
+| `LOOM_ALLOW_INSECURE` | unset | `1` to listen beyond loopback without a token, on a network you trust |
 | `LOOM_EMBEDDINGS_MODEL` | unset | Embeddings model for relevance by meaning and similarity edges. Without it, relevance is word overlap |
 | `LOOM_EMBEDDINGS_URL` | the OpenAI upstream | Base URL of an OpenAI-style server (`/v1/embeddings` is appended), e.g. `http://localhost:11434` for Ollama |
 | `LOOM_EMBEDDINGS_API_KEY` | unset | Key for that server (not needed for a local one) |
@@ -210,7 +215,7 @@ Observe records in the background, so it barely touches the request. Enforce doe
 - With an embeddings model configured, the first 2000 characters of every node's text are sent to that model's server, so it leaves the machine if that server is remote.
 - Exported traces carry the session name, model, token counts and the HTTP status, never prompts or replies.
 - Summaries are sent to the summarizer model, so they leave the machine if that model is remote.
-- Loom binds to `127.0.0.1` by default. The control API has **no authentication**, so do not expose it to a network you do not trust.
+- Loom binds to `127.0.0.1` by default, where only you can reach it. To share it, set `LOOM_API_TOKEN`: the control API, live events and metrics then need the token, and Loom will not listen beyond loopback without one. Tokens are shared secrets compared in constant time, not user accounts: anyone with one can do everything the UI can, and everyone sees every session. Loom serves plain HTTP, so put a TLS-terminating reverse proxy in front before using it across a network you do not trust. The web UI keeps the token in the browser tab's session storage only; live updates carry it in the WebSocket URL, which a proxy may log.
 - API keys are passed through to the upstream and never written to disk.
 
 ## Limitations
@@ -219,6 +224,7 @@ Observe records in the background, so it barely touches the request. Enforce doe
 - Tool-call arguments are never summarized (only results and messages are), and no marker is left where nodes were dropped.
 - Enforce adds latency that grows with context size (see Performance). It is small next to model latency, but it is real.
 - Token counts are rough estimates.
+- Access control is a token, not a team feature: no users, roles or per-session permissions, and the store is SQLite on one machine. A Postgres backend and a real multi-user mode are not built.
 - Relevance scoring is keyword overlap with the latest user message, plus embedding similarity when an embeddings model is configured. Embedding relevance is measured against the latest user message only, and the 0.3 cosine floor below which text counts as unrelated suits common models but is not tuned per model. Similarity edges are computed over the newest 400 nodes.
 - Learned weights come from a person's own clicks: a linear model on five features, useful once you have a few dozen choices and no more than that. It learns what you keep, not whether the task then succeeded.
 - The knowledge graph is extracted by fixed rules (tool calls, file contents, command results, error lines), not by a model, so it will miss facts that only appear in prose. You can add those yourself. System prompts, tool calls and locked blocks (thinking, images) cannot be edited.

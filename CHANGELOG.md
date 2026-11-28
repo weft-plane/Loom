@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Multi-agent view: sub-agent sessions linked to a parent (`x-loom-parent-session`, `x-loom-agent`), shown as a tree in the session list and an Agents tab.
+- Learns the scoring weights from your pins, restores and forced actions (suggest, then apply to a session or as the default).
+- Relevance by meaning with an optional embeddings model (`LOOM_EMBEDDINGS_MODEL`), and `Similar` edges between nodes that say the same thing.
+- Detail-loss benchmark (`--example detail_loss`) and write-up in `docs/detail-loss.md`.
+- Access control: `LOOM_API_TOKEN`, optional `LOOM_PROTECT_PROXY`, a token prompt in the UI, and a refusal to listen beyond loopback without a token.
+- Show more / Show less on cut-off content in the Context list.
+
 ## 0.1.0
 
 First release.

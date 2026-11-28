@@ -28,6 +28,7 @@ use loom_core::{
 use loom_store::Store;
 
 use crate::{
+    auth::{Auth, TOKEN_HEADER},
     embeddings::{EmbedConfig, Embedder},
     summarizer::{Creds, Summarizer, SummarizerConfig},
     telemetry::{self, Capture, OtlpConfig, RequestRecord, Telemetry},
@@ -43,6 +44,8 @@ pub struct State {
     pub summarizer: Option<Arc<Summarizer>>,
     pub embedder: Option<Arc<Embedder>>,
     pub telemetry: Arc<Telemetry>,
+    /// Who may use the control API (nobody is asked by default).
+    pub auth: Auth,
     /// Live events for WebSocket subscribers.
     pub events: tokio::sync::broadcast::Sender<Event>,
 }
@@ -72,6 +75,7 @@ impl State {
             summarizer: None,
             embedder: None,
             telemetry: Arc::new(Telemetry::default()),
+            auth: Auth::default(),
             events: tokio::sync::broadcast::channel(256).0,
         }
     }
@@ -95,6 +99,12 @@ impl State {
         self
     }
 
+    /// Require a token for the control API, live events and metrics (and the proxy, if asked).
+    pub fn with_auth(mut self, auth: Auth) -> Self {
+        self.auth = auth;
+        self
+    }
+
     /// Export one OpenTelemetry span per chat request (needs a running Tokio runtime).
     pub fn with_otlp(mut self, cfg: OtlpConfig) -> Self {
         self.telemetry = Arc::new(Telemetry::default().with_otlp(cfg));
@@ -113,7 +123,12 @@ fn is_openai(path: &str) -> bool {
 
 pub fn router(state: Arc<State>) -> Router {
     // Every path is forwarded, so /v1/messages, /v1/messages/count_tokens, etc. all work.
-    Router::new().merge(crate::api::routes()).merge(telemetry::routes()).fallback(proxy).with_state(state)
+    Router::new()
+        .merge(crate::api::routes())
+        .merge(telemetry::routes())
+        .fallback(proxy)
+        .with_state(state.clone())
+        .layer(axum::middleware::from_fn_with_state(state, crate::auth::middleware))
 }
 
 /// What Loom learned about one request while it was being handled; read when the response ends.
@@ -217,7 +232,7 @@ const HOP_BY_HOP: &[&str] = &[
 
 fn copy_headers(src: &HeaderMap, dst: &mut HeaderMap, strip_loom: bool) {
     // Loom's own headers are for Loom: the upstream never sees them.
-    let loom = [SESSION_HEADER, PARENT_HEADER, AGENT_HEADER].map(HeaderName::from_static);
+    let loom = [SESSION_HEADER, PARENT_HEADER, AGENT_HEADER, TOKEN_HEADER].map(HeaderName::from_static);
     for (k, v) in src {
         if HOP_BY_HOP.contains(&k.as_str()) || (strip_loom && loom.contains(k)) {
             continue;
