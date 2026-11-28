@@ -237,3 +237,16 @@ button:disabled { opacity: 0.5; cursor: default; }
   .agents .tree li { grid-template-columns: 1fr 1fr; }
   .agents .tree li .bar { grid-column: 1 / -1; }
 }
+
+/* learning the scoring weights */
+.learning { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.learning summary { cursor: pointer; font-weight: 600; }
+.learning .count { background: var(--line); border-radius: 10px; padding: 0 7px; font-size: 11px; font-weight: 400; margin-left: 4px; }
+.learning .learnt { margin: 8px 0; max-width: 460px; }
+.learning .move { font-size: 12px; white-space: nowrap; }
+.learning .m-up { color: var(--d-Keep, #16a34a); }
+.learning .m-down { color: var(--d-Drop, #dc2626); }
+.learning .m-same { color: var(--muted); }
+.learning .learnbtns { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.learning .learnnote { color: var(--accent); }
+.learning button.armed { background: #7f1d1d; color: #fff; border-color: #ef4444; }

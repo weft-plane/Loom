@@ -3,6 +3,7 @@
 pub mod agents;
 pub mod graph;
 pub mod knowledge;
+pub mod learn;
 pub mod matching;
 pub mod model;
 pub mod normalize;

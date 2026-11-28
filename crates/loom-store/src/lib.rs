@@ -17,7 +17,9 @@ use sqlx::{
 use tokio::sync::Mutex;
 
 mod knowledge;
+mod learning;
 pub use knowledge::{Entity, EntityPatch, Fact, FactPatch, KgError, Knowledge, NodeDetail};
+pub use learning::{Choice, ChoiceCounts};
 
 pub struct Store {
     pool: SqlitePool,
@@ -458,7 +460,10 @@ impl Store {
             model: r.get("model"),
             budget_tokens: r.get("budget_tokens"),
             mode: r.get("mode"),
-            weights: weights.and_then(|w| serde_json::from_str(&w).ok()).unwrap_or_default(),
+            weights: match weights.and_then(|w| serde_json::from_str(&w).ok()) {
+                Some(w) => w,
+                None => self.default_weights().await?.unwrap_or_default(),
+            },
             edited_at: r.get("edited_at"),
         }))
     }

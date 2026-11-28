@@ -1,3 +1,5 @@
+import type { Applied, Learning } from "./learningModel";
+
 export type Session = {
   id: string;
   name: string | null;
@@ -167,6 +169,10 @@ export const api = {
   turns: (id: string) => call<Turn[]>("GET", `/api/sessions/${enc(id)}/turns`),
   diff: (id: string, a: number, b: number) => call<Diff>("GET", `/api/sessions/${enc(id)}/diff/${a}/${b}`),
   plan: (id: string) => call<PlanResponse>("GET", `/api/sessions/${enc(id)}/plan`),
+  learning: () => call<Learning>("GET", "/api/learning"),
+  applyLearning: (session?: string) => call<Applied>("POST", "/api/learning/apply", session ? { session } : {}),
+  forgetChoices: () => call<void>("DELETE", "/api/learning"),
+  resetDefaultWeights: () => call<void>("DELETE", "/api/learning/default"),
   updateSession: (id: string, u: { budget_tokens?: number; mode?: string; weights?: Partial<Weights> }) =>
     call<void>("PUT", `/api/sessions/${enc(id)}`, u),
   patchNode: (id: string, p: { importance?: number; pinned?: boolean; user_action?: Action | null }) =>

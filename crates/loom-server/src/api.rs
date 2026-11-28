@@ -38,6 +38,7 @@ pub fn routes() -> Router<Arc<State>> {
         .route("/api/rules", get(list_rules).post(create_rule))
         .route("/api/rules/{id}", put(update_rule).delete(delete_rule))
         .merge(crate::knowledge_api::routes())
+        .merge(crate::learning_api::routes())
 }
 
 async fn turns(AxState(st): AxState<Arc<State>>, Path(id): Path<String>) -> Response {
@@ -147,7 +148,7 @@ fn not_found(what: &str) -> Response {
 }
 
 /// Tell live viewers that the next plan changed.
-fn plan_updated(st: &State, session: &str) {
+pub(crate) fn plan_updated(st: &State, session: &str) {
     let _ = st.events.send(crate::gateway::Event {
         session: session.to_string(),
         kind: "plan_updated",
@@ -392,8 +393,19 @@ async fn patch_node(AxState(st): AxState<Arc<State>>, Path(id): Path<String>, Js
     if p.importance.is_some_and(|i| !i.is_finite()) {
         return bad("importance must be a number between 0 and 1");
     }
+    // What the node looked like when the user chose, for learning. Never allowed to get in the way.
+    let choice = crate::learning_api::choice_of(&p);
+    let before = match choice {
+        Some(_) => store.choice_context(&id).await.ok().flatten(),
+        None => None,
+    };
     match store.patch_node(&id, &p).await {
         Ok(Some(session)) => {
+            if let (Some(c), Some((_, f))) = (choice, before) {
+                if let Err(e) = store.record_choice(&session, &id, c, &f).await {
+                    tracing::debug!(error = %e, "could not record the choice");
+                }
+            }
             plan_updated(&st, &session);
             StatusCode::NO_CONTENT.into_response()
         }
@@ -404,8 +416,14 @@ async fn patch_node(AxState(st): AxState<Arc<State>>, Path(id): Path<String>, Js
 
 async fn restore_node(AxState(st): AxState<Arc<State>>, Path(id): Path<String>) -> Response {
     let Some(store) = &st.store else { return unavailable() };
+    let before = store.choice_context(&id).await.ok().flatten();
     match store.restore_node(&id).await {
         Ok(Some(session)) => {
+            if let Some((_, f)) = before {
+                if let Err(e) = store.record_choice(&session, &id, loom_store::Choice::Restore, &f).await {
+                    tracing::debug!(error = %e, "could not record the choice");
+                }
+            }
             plan_updated(&st, &session);
             StatusCode::NO_CONTENT.into_response()
         }

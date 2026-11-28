@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Action, type NodeRow, type PlanResponse, type Weights } from "./api";
 import { fmtTokens } from "./format";
+import LearningCard from "./LearningCard";
 
 const WEIGHT_FIELDS: [keyof Weights, string, string][] = [
   ["w_imp", "Importance", "weight of the importance slider"],
@@ -18,11 +19,13 @@ export default function PlanView({
   resp,
   nodes,
   reload,
+  tick = 0,
 }: {
   sessionId: string;
   resp: PlanResponse;
   nodes: NodeRow[];
   reload: () => void;
+  tick?: number;
 }) {
   const { plan } = resp;
   const [filter, setFilter] = useState<"" | Action>("");
@@ -154,6 +157,8 @@ export default function PlanView({
         </button>
         <p className="muted small">score = importance + recency + references + relevance − superseded (each times its weight)</p>
       </details>
+
+      <LearningCard sessionId={sessionId} tick={tick} reload={reload} />
 
       <div className="filters">
         <select value={filter} onChange={(e) => setFilter(e.target.value as "" | Action)} aria-label="Filter by decision">

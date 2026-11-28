@@ -16,6 +16,7 @@ It works with any agent framework without code changes: point the agent's base U
 - **Summaries.** Produced by a model you configure, cached by content hash, and generated in the background: a request never waits longer than `LOOM_SUMMARIZER_TIMEOUT_MS` (default 300 ms). A summary that is not ready is skipped for that call (the node is kept if it fits, else dropped) and used on the next one.
 - **Prompt-cache friendly.** Decisions for the part of the request that was already sent are repeated, so the provider's prompt cache stays valid, unless the budget forces changes.
 - **Knowledge graph you can edit.** Loom extracts what an agent has seen and done into entities (goal, files, symbols, commands, errors) and facts about them ("this file defines these functions", "this command failed with this error"), each linked to the context node it came from. In the Knowledge tab you can add, change, link and delete things and facts. Tick a fact to **send it to the model**: in Enforce mode it is appended as a `[loom notes]` block to the end of the last user message, so the provider's prompt cache for everything before it is untouched, and its tokens are taken from the budget. You can also **replace the text of a context node** (Context tab, "Edit text"); the original is kept and "Use the original again" restores it. Nothing you add or edit reaches the model outside Enforce mode.
+- **Learns your preferences.** Every pin, restore and forced Keep, Summarize or Drop is recorded with the node's score features at that moment. The Plan tab's "Learn from my choices" card fits the five scoring weights to them (a small logistic regression pulled towards the current weights, so a few clicks cannot swing anything), shows how well the old and new weights rank your choices, and changes nothing until you apply it to a session or as the default. It refuses weights that rank your choices worse than the current ones.
 - **Multi-agent view.** An agent that starts helpers can name the parent session on their requests (`x-loom-parent-session`, plus `x-loom-agent` for a label). Loom links the sessions into a tree: the session list nests sub-agents under their parent, and an Agents tab shows every agent in the team with how much context each holds. Each agent keeps its own context, plan and settings. Links that would make a loop are refused.
 - **Metrics and traces.** `GET /metrics` serves Prometheus metrics (tokens requested and sent, tokens saved, proxy overhead, fail-open count, provider cache reads). Set `LOOM_OTLP_ENDPOINT` to export one OpenTelemetry span per chat request, using the GenAI semantic conventions, to Jaeger, Langfuse, Grafana Tempo or any OTLP collector.
 - **Python SDK** (`sdk/python`, no dependencies): `loom.wrap(anthropic.Anthropic(), session="refactor-auth")`, then `loom.set_budget`, `loom.pin`, `loom.add_rule`, `loom.remember`.
@@ -140,6 +141,7 @@ Prefer an instruct or coder model that does not "think" at length (for example `
 | `POST /api/sessions` | Create a session before its first request (idempotent), optionally with `mode`, `budget_tokens`, `parent` and `agent` |
 | `GET /api/sessions/{id}/family` | The agent tree this session belongs to, with each agent's token use |
 | `GET /metrics` | Prometheus metrics |
+| `GET /api/learning`, `POST /api/learning/apply`, `DELETE /api/learning`, `DELETE /api/learning/default` | Recorded choices and the weights they suggest; apply them to a session (`{"session": id}`) or as the default; forget the choices; reset the default |
 | `GET /api/sessions/{id}/nodes` | Nodes with status, score, tokens, controls |
 | `GET /api/sessions/{id}/graph` | Nodes and edges |
 | `GET /api/sessions/{id}/turns` | Request history: tokens the agent sent vs what the model received |
@@ -211,6 +213,7 @@ Observe records in the background, so it barely touches the request. Enforce doe
 - Enforce adds latency that grows with context size (see Performance). It is small next to model latency, but it is real.
 - Token counts are rough estimates.
 - Relevance scoring is keyword overlap with the latest user message.
+- Learned weights come from a person's own clicks: a linear model on five features, useful once you have a few dozen choices and no more than that. It learns what you keep, not whether the task then succeeded.
 - The knowledge graph is extracted by fixed rules (tool calls, file contents, command results, error lines), not by a model, so it will miss facts that only appear in prose. You can add those yourself. System prompts, tool calls and locked blocks (thinking, images) cannot be edited.
 - Relation detection links file paths and tool pairs only; URLs and error codes are not matched yet.
 

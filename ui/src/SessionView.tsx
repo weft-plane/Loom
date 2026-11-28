@@ -100,7 +100,7 @@ export default function SessionView({ id }: { id: string }) {
       {tab === "context" && <ContextList nodes={nodes.data} latest={latest} plan={planById} onEdit={reloadAll} onEditText={setEditNode} />}
       {tab === "plan" &&
         (plan.data ? (
-          <PlanView sessionId={id} resp={plan.data} nodes={nodes.data} reload={reloadAll} />
+          <PlanView sessionId={id} resp={plan.data} nodes={nodes.data} reload={reloadAll} tick={tick} />
         ) : (
           <p className={plan.error ? "error" : "muted"}>{plan.error ?? "Loading…"}</p>
         ))}

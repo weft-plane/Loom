@@ -228,9 +228,36 @@ pub fn cache_prefix_len(nodes: &[PNode]) -> usize {
 
 // ---------------------------------------------------------------- scoring
 
-/// score = w_imp*importance + w_rec*exp(-age/tau) + w_ref*ref_in_degree
-///       + w_task*relevance - w_sup*superseded            (index-aligned with `nodes`)
-pub fn score_nodes(inp: &PolicyInput) -> Vec<f32> {
+/// What a node's score is made of, each in 0..=1. Kept separate from the weights so the weights can
+/// be learned from the user's choices (see `learn`).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Features {
+    pub importance: f32,
+    /// `exp(-age / tau)`.
+    pub recency: f32,
+    /// How often later nodes refer to this one, saturating at three.
+    pub refs: f32,
+    /// Word overlap with the latest user message.
+    pub relevance: f32,
+    /// 1 when a newer read of the same thing replaced this node.
+    pub superseded: f32,
+}
+
+impl Features {
+    /// score = w_imp*importance + w_rec*recency + w_ref*refs + w_task*relevance - w_sup*superseded
+    pub fn score(&self, w: &Weights) -> f32 {
+        let s = w.w_imp * self.importance + w.w_rec * self.recency + w.w_ref * self.refs + w.w_task * self.relevance
+            - w.w_sup * self.superseded;
+        if s.is_finite() {
+            s
+        } else {
+            0.0
+        }
+    }
+}
+
+/// The features of every node (index-aligned with `nodes`). `weights.tau` shapes the recency term.
+pub fn node_features(inp: &PolicyInput) -> Vec<Features> {
     let w = &inp.weights;
     let mut refs: HashMap<&str, u32> = HashMap::new();
     let mut superseded: HashSet<&str> = HashSet::new();
@@ -249,24 +276,25 @@ pub fn score_nodes(inp: &PolicyInput) -> Vec<f32> {
         .iter()
         .map(|n| {
             let age = inp.latest_turn.saturating_sub(n.first_seen_turn) as f32;
-            let recency = (-age / w.tau.max(0.01)).exp();
-            let ref_deg = (*refs.get(n.id.as_str()).unwrap_or(&0) as f32 / 3.0).min(1.0);
-            let relevance = if query.is_empty() {
-                0.0
-            } else {
-                (words(&n.content).intersection(&query).count() as f32 / query.len() as f32).min(1.0)
-            };
-            let sup = if superseded.contains(n.id.as_str()) { 1.0 } else { 0.0 };
-            let s =
-                w.w_imp * n.importance.clamp(0.0, 1.0) + w.w_rec * recency + w.w_ref * ref_deg + w.w_task * relevance
-                    - w.w_sup * sup;
-            if s.is_finite() {
-                s
-            } else {
-                0.0
+            Features {
+                importance: n.importance.clamp(0.0, 1.0),
+                recency: (-age / w.tau.max(0.01)).exp(),
+                refs: (*refs.get(n.id.as_str()).unwrap_or(&0) as f32 / 3.0).min(1.0),
+                relevance: if query.is_empty() {
+                    0.0
+                } else {
+                    (words(&n.content).intersection(&query).count() as f32 / query.len() as f32).min(1.0)
+                },
+                superseded: if superseded.contains(n.id.as_str()) { 1.0 } else { 0.0 },
             }
         })
         .collect()
+}
+
+/// score = w_imp*importance + w_rec*exp(-age/tau) + w_ref*ref_in_degree
+///       + w_task*relevance - w_sup*superseded            (index-aligned with `nodes`)
+pub fn score_nodes(inp: &PolicyInput) -> Vec<f32> {
+    node_features(inp).iter().map(|f| f.score(&inp.weights)).collect()
 }
 
 /// Per-node forced action: the user's choice wins, else the highest-priority matching rule.
