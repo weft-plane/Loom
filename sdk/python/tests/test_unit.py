@@ -74,6 +74,33 @@ class SdkTests(unittest.TestCase):
         self.assertEqual(c.kw["base_url"], "http://localhost:7070")
         self.assertEqual(c.kw["default_headers"], {"x-loom-session": "refactor-auth"})
 
+    def test_sub_agents_name_their_parent_and_themselves(self):
+        kw = loom.client_kwargs("lead/search", parent="lead", agent="researcher", url="http://x:1")
+        self.assertEqual(
+            kw["default_headers"],
+            {"x-loom-session": "lead/search", "x-loom-parent-session": "lead", "x-loom-agent": "researcher"},
+        )
+        self.assertNotIn("x-loom-parent-session", loom.client_kwargs("lead")["default_headers"])
+        with self.assertRaises(ValueError):
+            loom.client_kwargs("a", parent="a")
+        with self.assertRaises(ValueError):
+            loom.client_kwargs("a", parent="  ")
+
+        class Client:
+            def with_options(self, **k):
+                self.k = k
+                return self
+
+        c = loom.wrap(Client(), "lead/tests", parent="lead", url="http://x:1")
+        self.assertEqual(c.k["default_headers"]["x-loom-parent-session"], "lead")
+
+    def test_family_and_linked_sessions(self):
+        self.fake.routes[("POST", "/api/sessions")] = (201, {"id": "h", "created": True})
+        self.fake.routes[("GET", "/api/sessions/h/family")] = (200, {"root": "lead", "members": []})
+        self.api.ensure_session("h", parent="lead", agent="helper")
+        self.assertEqual(self.last()[2], {"id": "h", "parent": "lead", "agent": "helper"})
+        self.assertEqual(self.api.family("h")["root"], "lead")
+
     def test_wrap_adds_v1_for_openai_clients(self):
         class OpenAI:
             __module__ = "openai._client"

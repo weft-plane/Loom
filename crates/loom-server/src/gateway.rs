@@ -20,6 +20,7 @@ use axum::{
 };
 use futures_util::{Stream, TryStreamExt};
 use loom_core::{
+    agents::{clean_name, AGENT_HEADER, PARENT_HEADER},
     model::Provider,
     normalize::normalize,
     session::{resolve_session, SESSION_HEADER},
@@ -205,9 +206,10 @@ const HOP_BY_HOP: &[&str] = &[
 ];
 
 fn copy_headers(src: &HeaderMap, dst: &mut HeaderMap, strip_loom: bool) {
-    let loom = HeaderName::from_static(SESSION_HEADER);
+    // Loom's own headers are for Loom: the upstream never sees them.
+    let loom = [SESSION_HEADER, PARENT_HEADER, AGENT_HEADER].map(HeaderName::from_static);
     for (k, v) in src {
-        if HOP_BY_HOP.contains(&k.as_str()) || (strip_loom && *k == loom) {
+        if HOP_BY_HOP.contains(&k.as_str()) || (strip_loom && loom.contains(k)) {
             continue;
         }
         dst.append(k.clone(), v.clone());
@@ -243,6 +245,18 @@ async fn proxy(AxState(st): AxState<Arc<State>>, req: Request) -> Response {
     if let (Some(store), Some(sid), Some(provider)) = (st.store.clone(), session.clone(), chat) {
         let creds = Creds::from_headers(provider, &parts.headers);
         // A session Loom has not seen yet starts in Observe.
+        // A sub-agent names its parent (and itself) so Loom can show the agents as one tree.
+        let header = |name: &str| parts.headers.get(name).and_then(|v| v.to_str().ok());
+        let (parent, agent) = (clean_name(header(PARENT_HEADER), 200), clean_name(header(AGENT_HEADER), 80));
+        if parent.is_some() || agent.is_some() {
+            match store.link_session(&sid, parent.as_deref(), agent.as_deref()).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    tracing::warn!(session = %sid, ?parent, "refused to link: it would make a loop or a tree that is too deep")
+                }
+                Err(e) => tracing::warn!(session = %sid, error = %e, "could not link the session to its parent"),
+            }
+        }
         mode = store.session_mode(&sid).await.ok().flatten().unwrap_or_else(|| "Observe".into());
         let enforcing = mode == "Enforce";
         if enforcing {

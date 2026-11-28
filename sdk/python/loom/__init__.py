@@ -17,7 +17,9 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from .client import (
+    AGENT_HEADER,
     DEFAULT_URL,
+    PARENT_HEADER,
     SESSION_HEADER,
     Loom,
     LoomError,
@@ -33,10 +35,13 @@ __all__ = [
     "NoMatch",
     "DEFAULT_URL",
     "SESSION_HEADER",
+    "PARENT_HEADER",
+    "AGENT_HEADER",
     "wrap",
     "client_kwargs",
     "sessions",
     "ensure_session",
+    "family",
     "set_budget",
     "set_mode",
     "plan",
@@ -60,29 +65,56 @@ def _is_openai(client: Any) -> bool:
     return type(client).__module__.split(".")[0] == "openai"
 
 
-def client_kwargs(session: str, *, provider: str = "anthropic", url: Optional[str] = None) -> Dict[str, Any]:
+def client_kwargs(
+    session: str,
+    *,
+    provider: str = "anthropic",
+    url: Optional[str] = None,
+    parent: Optional[str] = None,
+    agent: Optional[str] = None,
+) -> Dict[str, Any]:
     """Keyword arguments that point an SDK client at Loom and name the session:
 
         anthropic.Anthropic(**loom.client_kwargs("refactor-auth"))
         openai.OpenAI(**loom.client_kwargs("refactor-auth", provider="openai"))
+
+    A sub-agent names its parent session (and optionally itself), and Loom shows them as one tree:
+
+        loom.client_kwargs("refactor-auth/search", parent="refactor-auth", agent="researcher")
     """
     if not session or not str(session).strip():
         raise ValueError("session must be a non-empty name")
+    if parent is not None and (not str(parent).strip() or str(parent).strip() == str(session).strip()):
+        raise ValueError("parent must be a different, non-empty session name")
     base = (url or default_url()).rstrip("/")
     base_url = base + "/v1" if provider.lower() == "openai" else base
-    return {"base_url": base_url, "default_headers": {SESSION_HEADER: session}}
+    headers = {SESSION_HEADER: session}
+    if parent:
+        headers[PARENT_HEADER] = parent
+    if agent:
+        headers[AGENT_HEADER] = agent
+    return {"base_url": base_url, "default_headers": headers}
 
 
-def wrap(client: Any, session: str, *, url: Optional[str] = None) -> Any:
+def wrap(
+    client: Any,
+    session: str,
+    *,
+    url: Optional[str] = None,
+    parent: Optional[str] = None,
+    agent: Optional[str] = None,
+) -> Any:
     """Return a copy of an Anthropic or OpenAI client whose requests go through Loom under ``session``.
-    The original client is not changed, and its API key and other settings carry over."""
+    The original client is not changed, and its API key and other settings carry over. Give ``parent``
+    (and optionally ``agent``) for a sub-agent so Loom links its context to the parent's."""
     copy = getattr(client, "with_options", None) or getattr(client, "copy", None)
     if copy is None:
         raise TypeError(
             "this client has no with_options() or copy(); create it with "
             "loom.client_kwargs(session) instead"
         )
-    return copy(**client_kwargs(session, provider="openai" if _is_openai(client) else "anthropic", url=url))
+    provider = "openai" if _is_openai(client) else "anthropic"
+    return copy(**client_kwargs(session, provider=provider, url=url, parent=parent, agent=agent))
 
 
 # Module-level shortcuts use a client for the default URL; create a ``Loom(url=...)`` for another one.
@@ -96,6 +128,10 @@ def sessions() -> List[dict]:
 
 def ensure_session(session: str, **settings: Any) -> dict:
     return _loom().ensure_session(session, **settings)
+
+
+def family(session: str) -> dict:
+    return _loom().family(session)
 
 
 def set_budget(session: str, tokens: int) -> None:

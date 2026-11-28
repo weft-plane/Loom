@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { useInterval, useLoad } from "./hooks";
 import { fmtTime, fmtTokens } from "./format";
+import { nestSessions } from "./agentsModel";
 
 export default function Sessions() {
   const { data, error, reload } = useLoad(api.sessions, []);
@@ -33,10 +34,12 @@ export default function Sessions() {
         </tr>
       </thead>
       <tbody>
-        {data.map((s) => (
+        {nestSessions(data).map(({ session: s, depth }) => (
           <tr key={s.id}>
-            <td>
+            <td style={{ paddingLeft: 10 + depth * 22 }}>
+              {depth > 0 && <span className="muted">↳ </span>}
               <a href={`#/s/${encodeURIComponent(s.id)}`}>{s.name ?? s.id}</a>
+              {s.agent && <span className="agenttag">{s.agent}</span>}
             </td>
             <td>{s.model ?? "—"}</td>
             <td>{s.provider ?? "—"}</td>

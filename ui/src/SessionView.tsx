@@ -1,9 +1,11 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { api } from "./api";
-import { useLive, useLoad } from "./hooks";
+import { useInterval, useLive, useLoad } from "./hooks";
 import { fmtTokens } from "./format";
+import { isTeam } from "./agentsModel";
 import BudgetBar from "./BudgetBar";
 import ContextGraph from "./ContextGraph";
+import AgentsView from "./AgentsView";
 import ContextList from "./ContextList";
 import NodeEditor from "./NodeEditor";
 import PlanView from "./PlanView";
@@ -13,12 +15,13 @@ import TurnDiff from "./TurnDiff";
 // The knowledge graph uses Cytoscape, which is large: load it only when the tab opens.
 const KnowledgeView = lazy(() => import("./KnowledgeView"));
 
-type Tab = "context" | "plan" | "graph" | "knowledge" | "rules" | "diff";
+type Tab = "context" | "plan" | "graph" | "knowledge" | "agents" | "rules" | "diff";
 const TABS: [Tab, string][] = [
   ["context", "Context"],
   ["plan", "Plan"],
   ["graph", "Graph"],
   ["knowledge", "Knowledge"],
+  ["agents", "Agents"],
   ["rules", "Rules"],
   ["diff", "Turn diff"],
 ];
@@ -34,12 +37,16 @@ export default function SessionView({ id }: { id: string }) {
   const nodes = useLoad(() => api.nodes(id), [id]);
   const turns = useLoad(() => api.turns(id), [id]);
   const plan = useLoad(() => api.plan(id), [id]);
+  const family = useLoad(() => api.family(id), [id]);
+  // Events only arrive for this session, so a sub-agent starting elsewhere is found by polling.
+  useInterval(family.reload, 3000);
 
   const reloadAll = () => {
     sessions.reload();
     nodes.reload();
     turns.reload();
     plan.reload();
+    family.reload();
     setTick((t) => t + 1);
   };
   // turn_completed and plan_updated both refresh everything.
@@ -60,6 +67,11 @@ export default function SessionView({ id }: { id: string }) {
     <>
       <div className="head">
         <a href="#/">← Sessions</a>
+        {session?.parent_id && (
+          <a href={`#/s/${encodeURIComponent(session.parent_id)}`} title="The session that started this agent">
+            ↑ {session.parent_id}
+          </a>
+        )}
         <h2>{session?.name ?? id}</h2>
         <span className="muted">
           {session?.model ?? "unknown model"} · turn {latest + 1} · mode {plan.data?.mode ?? session?.mode ?? "Observe"}
@@ -76,10 +88,11 @@ export default function SessionView({ id }: { id: string }) {
       />
 
       <nav className="tabs">
-        {TABS.map(([k, label]) => (
+        {TABS.filter(([k]) => k !== "agents" || isTeam(family.data) || tab === "agents").map(([k, label]) => (
           <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>
             {label}
             {k === "context" && <span className="count"> {inContext.length}</span>}
+            {k === "agents" && family.data && <span className="count"> {family.data.members.length}</span>}
           </button>
         ))}
       </nav>
@@ -107,6 +120,7 @@ export default function SessionView({ id }: { id: string }) {
           <KnowledgeView sessionId={id} mode={plan.data?.mode ?? session?.mode ?? "Observe"} tick={tick} onEditText={setEditNode} />
         </Suspense>
       )}
+      {tab === "agents" && <AgentsView sessionId={id} family={family.data} error={family.error} />}
       {tab === "rules" && <RulesView sessionId={id} tick={tick} />}
       {tab === "diff" && <TurnDiff sessionId={id} turns={turns.data} nodes={nodes.data} />}
       {editNode && (

@@ -213,6 +213,29 @@ class EndToEnd(unittest.TestCase):
         self.wait_nodes("real-openai", 1)
         self.assertEqual([s for s in self.api.sessions() if s["id"] == "real-openai"][0]["provider"], "OpenAi")
 
+    def test_sub_agents_show_up_as_one_tree(self):
+        class Client:
+            def __init__(self, **kw):
+                self.kw = kw
+
+            def with_options(self, **kw):
+                return Client(**kw)
+
+        def send(c, text):
+            body = json.dumps({"model": "m", "messages": [{"role": "user", "content": text}]}).encode()
+            hdrs = dict(c.kw["default_headers"], **{"content-type": "application/json"})
+            req = urllib.request.Request(c.kw["base_url"] + "/v1/messages", data=body, headers=hdrs)
+            urllib.request.urlopen(req, timeout=10).read()
+
+        base = Client()
+        send(loom.wrap(base, "team-lead", url=self.url), "plan it")
+        send(loom.wrap(base, "team-search", url=self.url, parent="team-lead", agent="researcher"), "search")
+        self.wait_nodes("team-search", 1)
+        f = self.api.family("team-search")
+        self.assertEqual([m["id"] for m in f["members"]], ["team-lead", "team-search"])
+        self.assertEqual(f["members"][1]["agent"], "researcher")
+        self.assertEqual(f["totals"]["sessions"], 2)
+
     def test_errors_from_a_real_loom_are_readable(self):
         with self.assertRaises(loom.LoomError) as cm:
             self.api.plan("no-such-session")

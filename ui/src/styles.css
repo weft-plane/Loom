@@ -215,3 +215,25 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .tablewrap { overflow-x: auto; }
 .nowrap { white-space: nowrap; }
+
+/* multi-agent view */
+.agenttag { margin-left: 8px; font-size: 11px; color: var(--accent); border: 1px solid var(--accent); border-radius: 10px; padding: 0 7px; vertical-align: 1px; }
+.agents { display: flex; flex-direction: column; gap: 14px; }
+.agents .totals { display: flex; flex-wrap: wrap; gap: 22px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.agents .totals b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.agents .totals span { color: var(--muted); font-size: 12px; }
+.agents .tree { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.agents .tree li { display: grid; grid-template-columns: minmax(160px, 1.2fr) minmax(120px, 2fr) 90px 70px 70px; gap: 12px; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+.agents .tree li:last-child { border-bottom: 0; }
+.agents .tree li.here { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.agents .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agents .who small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.agents .bar { height: 9px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.agents .bar i { display: block; height: 100%; background: var(--accent); border-radius: 5px; min-width: 2px; }
+.agents .bar i.saved { background: var(--d-Keep, #16a34a); }
+.agents .n { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+.agents .head-row { color: var(--muted); font-size: 12px; font-weight: 600; background: none !important; }
+@media (max-width: 720px) {
+  .agents .tree li { grid-template-columns: 1fr 1fr; }
+  .agents .tree li .bar { grid-column: 1 / -1; }
+}

@@ -9,6 +9,32 @@ export type Session = {
   nodes: number;
   saved_tokens: number;
   created_at: number;
+  /** The session this one is a sub-agent of. */
+  parent_id: string | null;
+  /** A short label for the agent, e.g. "researcher". */
+  agent: string | null;
+};
+
+export type FamilyMember = {
+  id: string;
+  name: string | null;
+  parent_id: string | null;
+  agent: string | null;
+  depth: number;
+  model: string | null;
+  mode: string;
+  turns: number;
+  nodes: number;
+  /** Tokens in this agent's newest request: as it sent them, and as the model received them. */
+  request_tokens: number;
+  sent_tokens: number;
+  saved_tokens: number;
+};
+
+export type Family = {
+  root: string;
+  members: FamilyMember[];
+  totals: { sessions: number; turns: number; request_tokens: number; sent_tokens: number; saved_tokens: number };
 };
 
 export type Action = "Keep" | "Summarize" | "Drop";
@@ -137,6 +163,7 @@ export const api = {
   sessions: () => call<Session[]>("GET", "/api/sessions"),
   nodes: (id: string) => call<NodeRow[]>("GET", `/api/sessions/${enc(id)}/nodes`),
   graph: (id: string) => call<Graph>("GET", `/api/sessions/${enc(id)}/graph`),
+  family: (id: string) => call<Family>("GET", `/api/sessions/${enc(id)}/family`),
   turns: (id: string) => call<Turn[]>("GET", `/api/sessions/${enc(id)}/turns`),
   diff: (id: string, a: number, b: number) => call<Diff>("GET", `/api/sessions/${enc(id)}/diff/${a}/${b}`),
   plan: (id: string) => call<PlanResponse>("GET", `/api/sessions/${enc(id)}/plan`),

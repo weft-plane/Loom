@@ -52,6 +52,10 @@ pub struct SessionRow {
     /// Tokens not sent because Enforce rewrote requests.
     pub saved_tokens: i64,
     pub created_at: i64,
+    /// The session this one is a sub-agent of.
+    pub parent_id: Option<String>,
+    /// A short label for the agent, e.g. "researcher".
+    pub agent: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -325,7 +329,7 @@ impl Store {
 
     pub async fn list_sessions(&self) -> Result<Vec<SessionRow>> {
         let rows = sqlx::query(
-            "SELECT s.id, s.name, s.provider, s.model, s.mode, s.budget_tokens, s.created_at,
+            "SELECT s.id, s.name, s.provider, s.model, s.mode, s.budget_tokens, s.created_at, s.parent_id, s.agent,
                (SELECT COUNT(*) FROM turns t WHERE t.session_id = s.id) AS turns,
                (SELECT COUNT(*) FROM nodes n WHERE n.session_id = s.id) AS nodes,
                (SELECT COALESCE(SUM(sn.original_tokens - sn.sent_tokens), 0) FROM snapshots sn
@@ -347,6 +351,8 @@ impl Store {
                 nodes: r.get("nodes"),
                 saved_tokens: r.get("saved_tokens"),
                 created_at: r.get("created_at"),
+                parent_id: r.get("parent_id"),
+                agent: r.get("agent"),
             })
             .collect())
     }
@@ -469,6 +475,52 @@ impl Store {
                 .await?
                 .rows_affected();
         Ok(n > 0)
+    }
+
+    /// Make `session` a sub-agent of `parent` and/or give it an agent label. Both sessions are
+    /// created if they have not sent a request yet. A link that would make a loop, or a tree
+    /// deeper than `MAX_DEPTH`, is refused (`Ok(false)`) and nothing changes.
+    pub async fn link_session(&self, session: &str, parent: Option<&str>, agent: Option<&str>) -> Result<bool> {
+        let _guard = self.write.lock().await;
+        let mut tx = self.pool.begin().await?;
+        let now = now_ms();
+        for id in std::iter::once(session).chain(parent) {
+            sqlx::query("INSERT INTO sessions (id, name, created_at) VALUES (?1, ?1, ?2) ON CONFLICT(id) DO NOTHING")
+                .bind(id)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+        }
+        if let Some(p) = parent {
+            let rows = sqlx::query("SELECT id, parent_id FROM sessions").fetch_all(&mut *tx).await?;
+            let parents: loom_core::agents::Parents =
+                rows.iter().map(|r| (r.get::<String, _>("id"), r.get::<Option<String>, _>("parent_id"))).collect();
+            if !loom_core::agents::can_link(&parents, session, p) {
+                return Ok(false);
+            }
+            sqlx::query("UPDATE sessions SET parent_id = ? WHERE id = ?")
+                .bind(p)
+                .bind(session)
+                .execute(&mut *tx)
+                .await?;
+        }
+        if let Some(a) = agent {
+            sqlx::query("UPDATE sessions SET agent = ? WHERE id = ?").bind(a).bind(session).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Tokens in the newest request of each session: (as the agent sent it, as the model got it).
+    pub async fn latest_request_tokens(&self) -> Result<std::collections::HashMap<String, (i64, i64)>> {
+        let rows = sqlx::query(
+            "SELECT t.session_id, t.request_tokens, sn.sent_tokens
+             FROM turns t JOIN snapshots sn ON sn.turn_id = t.id
+             WHERE t.idx = (SELECT MAX(idx) FROM turns WHERE session_id = t.session_id)",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(|r| (r.get("session_id"), (r.get("request_tokens"), r.get("sent_tokens")))).collect())
     }
 
     pub async fn update_session(&self, id: &str, u: &SessionUpdate) -> Result<bool> {

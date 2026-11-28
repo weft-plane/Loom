@@ -24,6 +24,13 @@ anthropic.Anthropic(**loom.client_kwargs("refactor-auth"))
 openai.OpenAI(**loom.client_kwargs("refactor-auth", provider="openai"))
 ```
 
+For a sub-agent, name its parent so Loom shows the agents as one tree:
+
+```python
+helper = loom.wrap(anthropic.Anthropic(), session="refactor-auth/search", parent="refactor-auth", agent="researcher")
+loom.family("refactor-auth")      # every agent in the tree, with the context each one holds
+```
+
 Loom is expected at `http://127.0.0.1:7070`. Set `LOOM_URL` or pass `url=` to use another address.
 
 ## Control the context
@@ -40,7 +47,8 @@ Sessions are created on first use, so you can configure one before the agent sen
 
 | Call | What it does |
 |---|---|
-| `wrap(client, session)` / `client_kwargs(session)` | Send requests through Loom under a session name |
+| `wrap(client, session, parent=, agent=)` / `client_kwargs(...)` | Send requests through Loom under a session name; `parent` and `agent` link a sub-agent to its parent |
+| `family(session)` | The agent tree the session belongs to |
 | `set_budget(session, tokens)` | Token budget for requests in the session |
 | `set_mode(session, mode)` | `observe` records only, `suggest` also plans, `enforce` rewrites requests |
 | `pin(session, match=, kind=, source=, deep=)` | Pin matching nodes; returns their ids. Raises `NoMatch` if nothing matches. `unpin` reverses it |

@@ -27,6 +27,7 @@ pub fn routes() -> Router<Arc<State>> {
         .route("/api/sessions/{id}/nodes", get(nodes))
         .route("/api/sessions/{id}/graph", get(graph))
         .route("/api/sessions/{id}/turns", get(turns))
+        .route("/api/sessions/{id}/family", get(family))
         .route("/api/sessions/{id}/diff/{a}/{b}", get(diff))
         .route("/ws/sessions/{id}", get(ws))
         .route("/api/sessions/{id}", put(update_session))
@@ -226,6 +227,90 @@ fn check_update(u: &SessionUpdate) -> Option<Response> {
     None
 }
 
+#[derive(Serialize)]
+struct FamilyMember {
+    id: String,
+    name: Option<String>,
+    parent_id: Option<String>,
+    agent: Option<String>,
+    depth: usize,
+    model: Option<String>,
+    mode: String,
+    turns: i64,
+    nodes: i64,
+    /// Tokens in this agent's newest request, as it sent it and as the model received it.
+    request_tokens: i64,
+    sent_tokens: i64,
+    saved_tokens: i64,
+}
+
+#[derive(Serialize, Default)]
+struct FamilyTotals {
+    sessions: usize,
+    turns: i64,
+    request_tokens: i64,
+    sent_tokens: i64,
+    saved_tokens: i64,
+}
+
+#[derive(Serialize)]
+struct Family {
+    root: String,
+    members: Vec<FamilyMember>,
+    totals: FamilyTotals,
+}
+
+/// Every agent in the tree this session belongs to, parents first, with what each is holding.
+async fn family(AxState(st): AxState<Arc<State>>, Path(id): Path<String>) -> Response {
+    let Some(store) = &st.store else { return unavailable() };
+    let res = async {
+        let (all, latest) = tokio::try_join!(store.list_sessions(), store.latest_request_tokens())?;
+        Ok::<_, anyhow::Error>((all, latest))
+    }
+    .await;
+    let (mut all, latest) = match res {
+        Ok(x) => x,
+        Err(e) => return internal(e),
+    };
+    if !all.iter().any(|s| s.id == id) {
+        return not_found("session");
+    }
+    // Oldest first, so siblings keep a stable order.
+    all.sort_by_key(|s| s.created_at);
+    let links: Vec<_> = all.iter().map(|s| (s.id.clone(), s.parent_id.clone())).collect();
+    let tree = loom_core::agents::family(&links, &id);
+    let by_id: std::collections::HashMap<_, _> = all.iter().map(|s| (s.id.as_str(), s)).collect();
+    let mut totals = FamilyTotals::default();
+    let members: Vec<FamilyMember> = tree
+        .iter()
+        .filter_map(|m| {
+            let s = by_id.get(m.id.as_str())?;
+            let (request_tokens, sent_tokens) = latest.get(&s.id).copied().unwrap_or((0, 0));
+            totals.sessions += 1;
+            totals.turns += s.turns;
+            totals.request_tokens += request_tokens;
+            totals.sent_tokens += sent_tokens;
+            totals.saved_tokens += s.saved_tokens;
+            Some(FamilyMember {
+                id: s.id.clone(),
+                name: s.name.clone(),
+                parent_id: m.parent.clone(),
+                agent: s.agent.clone(),
+                depth: m.depth,
+                model: s.model.clone(),
+                mode: s.mode.clone(),
+                turns: s.turns,
+                nodes: s.nodes,
+                request_tokens,
+                sent_tokens,
+                saved_tokens: s.saved_tokens,
+            })
+        })
+        .collect();
+    let root = members.first().map(|m| m.id.clone()).unwrap_or(id);
+    Json(Family { root, members, totals }).into_response()
+}
+
 async fn update_session(
     AxState(st): AxState<Arc<State>>,
     Path(id): Path<String>,
@@ -248,6 +333,10 @@ async fn update_session(
 #[derive(Deserialize)]
 struct NewSession {
     id: String,
+    /// Make this a sub-agent of another session.
+    parent: Option<String>,
+    /// A short label for the agent.
+    agent: Option<String>,
     #[serde(flatten)]
     settings: SessionUpdate,
 }
@@ -263,12 +352,28 @@ async fn create_session(AxState(st): AxState<Arc<State>>, Json(n): Json<NewSessi
     if let Some(bad) = check_update(&n.settings) {
         return bad;
     }
-    let res: anyhow::Result<bool> = async {
+    let parent = n.parent.as_deref().map(str::trim).filter(|p| !p.is_empty());
+    let agent = n.agent.as_deref().map(str::trim).filter(|a| !a.is_empty());
+    if parent.is_some_and(|p| p.chars().count() > 200 || p.chars().any(char::is_control)) {
+        return bad("parent must be 1 to 200 characters, without control characters");
+    }
+    if agent.is_some_and(|a| a.chars().count() > 80 || a.chars().any(char::is_control)) {
+        return bad("agent must be 1 to 80 characters, without control characters");
+    }
+    let res: anyhow::Result<Result<bool, &str>> = async {
         let created = store.ensure_session(id).await?;
+        if (parent.is_some() || agent.is_some()) && !store.link_session(id, parent, agent).await? {
+            return Ok(Err("that parent would make a loop or a tree that is too deep"));
+        }
         store.update_session(id, &n.settings).await?;
-        Ok(created)
+        Ok(Ok(created))
     }
     .await;
+    let res = match res {
+        Ok(Ok(created)) => Ok(created),
+        Ok(Err(why)) => return (StatusCode::CONFLICT, why.to_string()).into_response(),
+        Err(e) => Err(e),
+    };
     match res {
         Ok(created) => {
             plan_updated(&st, id);

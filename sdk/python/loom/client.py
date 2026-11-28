@@ -11,6 +11,8 @@ from typing import Any, Dict, List, Optional
 
 DEFAULT_URL = "http://127.0.0.1:7070"
 SESSION_HEADER = "x-loom-session"
+PARENT_HEADER = "x-loom-parent-session"
+AGENT_HEADER = "x-loom-agent"
 
 _KINDS = {
     "system": "System",
@@ -81,8 +83,13 @@ class Loom:
         return self._call("GET", "/api/sessions")
 
     def ensure_session(self, session: str, **settings: Any) -> dict:
-        """Create the session if it does not exist yet. Safe to call repeatedly."""
+        """Create the session if it does not exist yet. Safe to call repeatedly. ``parent="lead"`` makes it
+        a sub-agent of another session and ``agent="researcher"`` labels it."""
         return self._call("POST", "/api/sessions", {"id": session, **settings})
+
+    def family(self, session: str) -> dict:
+        """Every agent in the tree this session belongs to (parents first), with their token use."""
+        return self._call("GET", f"/api/sessions/{_q(session)}/family")
 
     def set_budget(self, session: str, tokens: int) -> None:
         """Token budget for requests in this session. ``0`` means the model's default."""
