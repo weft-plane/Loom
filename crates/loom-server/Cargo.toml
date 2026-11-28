@@ -17,6 +17,7 @@ serde_json.workspace = true
 ulid.workspace = true
 axum.workspace = true
 bytes.workspace = true
+flate2.workspace = true
 futures-util.workspace = true
 reqwest.workspace = true
 rust-embed.workspace = true

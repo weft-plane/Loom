@@ -37,6 +37,10 @@ async fn main() {
         }
         Err(e) => tracing::error!(%db, error = %e, "store unavailable; proxying without recording"),
     }
+    if let Some(cfg) = loom_server::telemetry::OtlpConfig::from_env() {
+        tracing::info!(url = %cfg.url, "exporting OpenTelemetry traces");
+        state = state.with_otlp(cfg);
+    }
     let app = gateway::router(Arc::new(state));
     let listener = tokio::net::TcpListener::bind(listen).await.expect("bind");
     tracing::info!(%listen, %anthropic, %openai, "loom listening");

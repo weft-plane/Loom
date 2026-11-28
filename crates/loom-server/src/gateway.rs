@@ -4,7 +4,12 @@
 //! whose requests are rewritten first. Any failure in Loom falls back to the
 //! original request.
 
-use std::{sync::Arc, time::Instant};
+use std::{
+    pin::Pin,
+    sync::{Arc, Mutex},
+    task::{Context, Poll},
+    time::Instant,
+};
 
 use axum::{
     body::Body,
@@ -13,7 +18,7 @@ use axum::{
     response::Response,
     Router,
 };
-use futures_util::TryStreamExt;
+use futures_util::{Stream, TryStreamExt};
 use loom_core::{
     model::Provider,
     normalize::normalize,
@@ -21,7 +26,10 @@ use loom_core::{
 };
 use loom_store::Store;
 
-use crate::summarizer::{Creds, Summarizer, SummarizerConfig};
+use crate::{
+    summarizer::{Creds, Summarizer, SummarizerConfig},
+    telemetry::{self, Capture, OtlpConfig, RequestRecord, Telemetry},
+};
 
 const MAX_BODY: usize = 256 * 1024 * 1024;
 
@@ -31,6 +39,7 @@ pub struct State {
     openai: String,
     pub store: Option<Arc<Store>>,
     pub summarizer: Option<Arc<Summarizer>>,
+    pub telemetry: Arc<Telemetry>,
     /// Live events for WebSocket subscribers.
     pub events: tokio::sync::broadcast::Sender<Event>,
 }
@@ -58,6 +67,7 @@ impl State {
             openai: openai.trim_end_matches('/').to_string(),
             store: None,
             summarizer: None,
+            telemetry: Arc::new(Telemetry::default()),
             events: tokio::sync::broadcast::channel(256).0,
         }
     }
@@ -74,6 +84,12 @@ impl State {
         self
     }
 
+    /// Export one OpenTelemetry span per chat request (needs a running Tokio runtime).
+    pub fn with_otlp(mut self, cfg: OtlpConfig) -> Self {
+        self.telemetry = Arc::new(Telemetry::default().with_otlp(cfg));
+        self
+    }
+
     pub fn upstreams(&self) -> (&str, &str) {
         (&self.anthropic, &self.openai)
     }
@@ -86,7 +102,93 @@ fn is_openai(path: &str) -> bool {
 
 pub fn router(state: Arc<State>) -> Router {
     // Every path is forwarded, so /v1/messages, /v1/messages/count_tokens, etc. all work.
-    Router::new().merge(crate::api::routes()).fallback(proxy).with_state(state)
+    Router::new().merge(crate::api::routes()).merge(telemetry::routes()).fallback(proxy).with_state(state)
+}
+
+/// What Loom learned about one request while it was being handled; read when the response ends.
+#[derive(Default)]
+struct ReqInfo {
+    original_tokens: Option<u32>,
+    sent_tokens: Option<u32>,
+}
+
+type SharedInfo = Arc<Mutex<ReqInfo>>;
+
+/// Everything needed to describe a chat request once its response has finished.
+struct Observation {
+    telemetry: Arc<Telemetry>,
+    provider: Provider,
+    session: String,
+    mode: String,
+    request: bytes::Bytes,
+    info: SharedInfo,
+    status: u16,
+    start_ns: u64,
+}
+
+impl Observation {
+    fn finish(self, usage: telemetry::Usage) {
+        let end_ns = telemetry::now_ns();
+        let (original_tokens, sent_tokens) =
+            self.info.lock().map(|i| (i.original_tokens, i.sent_tokens)).unwrap_or_default();
+        // Parsing the request again to find the model name is not worth doing on the hot path.
+        let work = move || {
+            #[derive(serde::Deserialize)]
+            struct Model {
+                model: Option<String>,
+            }
+            let model = serde_json::from_slice::<Model>(&self.request).ok().and_then(|m| m.model);
+            self.telemetry.finish(RequestRecord {
+                system: match self.provider {
+                    Provider::Anthropic => "anthropic",
+                    Provider::OpenAi => "openai",
+                },
+                model,
+                session: self.session,
+                mode: self.mode,
+                status: self.status,
+                original_tokens,
+                sent_tokens,
+                start_ns: self.start_ns,
+                end_ns,
+                usage,
+            });
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(h) => {
+                h.spawn_blocking(work);
+            }
+            Err(_) => work(),
+        }
+    }
+}
+
+/// Passes the response through untouched while keeping a bounded copy to read token usage from.
+/// The callback runs when the stream is dropped, which covers normal ends and client disconnects.
+struct Tee<S> {
+    inner: S,
+    capture: Capture,
+    done: Option<Box<dyn FnOnce(Capture) + Send>>,
+}
+
+impl<S: Stream<Item = Result<bytes::Bytes, std::io::Error>> + Unpin> Stream for Tee<S> {
+    type Item = Result<bytes::Bytes, std::io::Error>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let next = Pin::new(&mut self.inner).poll_next(cx);
+        if let Poll::Ready(Some(Ok(chunk))) = &next {
+            self.capture.push(chunk);
+        }
+        next
+    }
+}
+
+impl<S> Drop for Tee<S> {
+    fn drop(&mut self) {
+        if let Some(done) = self.done.take() {
+            done(std::mem::replace(&mut self.capture, Capture::new(false)));
+        }
+    }
 }
 
 const HOP_BY_HOP: &[&str] = &[
@@ -133,11 +235,16 @@ async fn proxy(AxState(st): AxState<Arc<State>>, req: Request) -> Response {
     // Conversations are recorded for every chat request. Sessions in Enforce mode are
     // also rewritten before forwarding; every error path forwards the original body.
     let mut body = body;
-    if let (Some(store), Some(sid), Some(provider)) =
-        (st.store.clone(), session.clone(), ingest_provider(&parts.method, parts.uri.path()))
-    {
+    let chat = ingest_provider(&parts.method, parts.uri.path());
+    let original_body = body.clone();
+    let info: SharedInfo = Default::default();
+    let mut mode = String::new();
+    let start_ns = telemetry::now_ns();
+    if let (Some(store), Some(sid), Some(provider)) = (st.store.clone(), session.clone(), chat) {
         let creds = Creds::from_headers(provider, &parts.headers);
-        let enforcing = matches!(store.session_mode(&sid).await, Ok(Some(m)) if m == "Enforce");
+        // A session Loom has not seen yet starts in Observe.
+        mode = store.session_mode(&sid).await.ok().flatten().unwrap_or_else(|| "Observe".into());
+        let enforcing = mode == "Enforce";
         if enforcing {
             match crate::enforce::enforce(&store, st.summarizer.as_ref(), &st.events, provider, &sid, &body, &creds)
                 .await
@@ -154,15 +261,26 @@ async fn proxy(AxState(st): AxState<Arc<State>>, req: Request) -> Response {
                         rewritten = done.body.is_some(),
                         "enforced"
                     );
+                    st.telemetry.tokens(done.original_tokens, done.sent_tokens, done.body.is_some());
+                    if let Ok(mut i) = info.lock() {
+                        i.original_tokens = Some(done.original_tokens);
+                        i.sent_tokens = Some(done.sent_tokens);
+                    }
                     if let Some(b) = done.body {
                         body = b;
                     }
                 }
-                Err(e) => tracing::warn!(session = %sid, error = %e, "enforce failed; forwarding the original request"),
+                Err(e) => {
+                    st.telemetry.fail_open();
+                    tracing::warn!(session = %sid, error = %e, "enforce failed; forwarding the original request")
+                }
             }
         } else {
             let (body, events, summarizer) = (body.clone(), st.events.clone(), st.summarizer.clone());
-            tokio::spawn(async move { record(store, summarizer, events, provider, sid, body, creds).await });
+            let (telemetry, info) = (st.telemetry.clone(), info.clone());
+            tokio::spawn(async move {
+                record(store, summarizer, events, telemetry, info, provider, sid, body, creds).await
+            });
         }
     }
 
@@ -175,10 +293,28 @@ async fn proxy(AxState(st): AxState<Arc<State>>, req: Request) -> Response {
 
     let sent = Instant::now();
     let overhead = sent.duration_since(start);
+    st.telemetry.metrics.requests.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    st.telemetry.metrics.overhead_ms.observe(overhead.as_secs_f64() * 1000.0);
+    let observation = |status: u16| {
+        let (provider, session) = (chat?, session.clone()?);
+        Some(Observation {
+            telemetry: st.telemetry.clone(),
+            provider,
+            session,
+            mode: mode.clone(),
+            request: original_body.clone(),
+            info: info.clone(),
+            status,
+            start_ns,
+        })
+    };
     let resp = match st.client.request(parts.method.clone(), &url).headers(headers).body(body).send().await {
         Ok(r) => r,
         Err(e) => {
             tracing::error!(error = %e, %url, "upstream request failed");
+            if let Some(o) = observation(502) {
+                o.finish(Default::default());
+            }
             return error(StatusCode::BAD_GATEWAY, &format!("loom: upstream error: {e}"));
         }
     };
@@ -195,9 +331,22 @@ async fn proxy(AxState(st): AxState<Arc<State>>, req: Request) -> Response {
 
     let mut out = Response::builder().status(resp.status());
     copy_headers(resp.headers(), out.headers_mut().unwrap(), false);
+    let gzip = resp
+        .headers()
+        .get(header::CONTENT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.to_ascii_lowercase().contains("gzip"));
+    let status = resp.status().as_u16();
     let stream = resp.bytes_stream().map_err(std::io::Error::other);
-    out.body(Body::from_stream(stream))
-        .unwrap_or_else(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "loom: response build failed"))
+    let body = match observation(status) {
+        Some(o) => Body::from_stream(Tee {
+            inner: Box::pin(stream),
+            capture: Capture::new(gzip),
+            done: Some(Box::new(move |cap| o.finish(cap.usage()))),
+        }),
+        None => Body::from_stream(stream),
+    };
+    out.body(body).unwrap_or_else(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "loom: response build failed"))
 }
 
 fn error(status: StatusCode, msg: &str) -> Response {
@@ -220,10 +369,13 @@ fn ingest_provider(method: &axum::http::Method, path: &str) -> Option<Provider> 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn record(
     store: Arc<Store>,
     summarizer: Option<Arc<Summarizer>>,
     events: tokio::sync::broadcast::Sender<Event>,
+    telemetry: Arc<Telemetry>,
+    info: SharedInfo,
     provider: Provider,
     session: String,
     body: bytes::Bytes,
@@ -231,10 +383,19 @@ async fn record(
 ) {
     let n = match normalize(provider, &body) {
         Ok(n) => n,
-        Err(e) => return tracing::warn!(%session, error = %e, "skip ingest: unparseable body"),
+        Err(e) => {
+            telemetry.fail_open();
+            return tracing::warn!(%session, error = %e, "skip ingest: unparseable body");
+        }
     };
     match store.ingest(&session, provider, n.model.as_deref(), &n.msgs).await {
         Ok(r) => {
+            // Observe and Suggest forward the request unchanged, so what was sent is what was seen.
+            telemetry.tokens(r.tokens, r.tokens, false);
+            if let Ok(mut i) = info.lock() {
+                i.original_tokens = Some(r.tokens);
+                i.sent_tokens = Some(r.tokens);
+            }
             tracing::info!(
                 %session, turn = r.turn, messages = r.total, new = r.new, missing = r.missing, tokens = r.tokens,
                 "ingested"
@@ -255,6 +416,9 @@ async fn record(
                 tokens: r.tokens,
             });
         }
-        Err(e) => tracing::warn!(%session, error = %e, "ingest failed"),
+        Err(e) => {
+            telemetry.fail_open();
+            tracing::warn!(%session, error = %e, "ingest failed")
+        }
     }
 }
