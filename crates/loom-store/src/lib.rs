@@ -165,7 +165,7 @@ impl Store {
 
         sqlx::query(
             "INSERT INTO sessions (id, name, provider, model, created_at) VALUES (?1, ?1, ?2, ?3, ?4)
-             ON CONFLICT(id) DO UPDATE SET model = COALESCE(?3, model)",
+             ON CONFLICT(id) DO UPDATE SET model = COALESCE(?3, model), provider = COALESCE(provider, ?2)",
         )
         .bind(session_id)
         .bind(provider.as_str())
@@ -458,6 +458,19 @@ impl Store {
     }
 
     /// Returns false if the session does not exist.
+    /// Create a session that has not sent a request yet, so settings can be chosen up front.
+    /// Returns whether it was new; an existing session is left alone.
+    pub async fn ensure_session(&self, id: &str) -> Result<bool> {
+        let n =
+            sqlx::query("INSERT INTO sessions (id, name, created_at) VALUES (?1, ?1, ?2) ON CONFLICT(id) DO NOTHING")
+                .bind(id)
+                .bind(now_ms())
+                .execute(&self.pool)
+                .await?
+                .rows_affected();
+        Ok(n > 0)
+    }
+
     pub async fn update_session(&self, id: &str, u: &SessionUpdate) -> Result<bool> {
         let mut tx = self.pool.begin().await?;
         if let Some(b) = u.budget_tokens {

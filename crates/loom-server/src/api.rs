@@ -23,7 +23,7 @@ use crate::gateway::State;
 
 pub fn routes() -> Router<Arc<State>> {
     Router::new()
-        .route("/api/sessions", get(sessions))
+        .route("/api/sessions", get(sessions).post(create_session))
         .route("/api/sessions/{id}/nodes", get(nodes))
         .route("/api/sessions/{id}/graph", get(graph))
         .route("/api/sessions/{id}/turns", get(turns))
@@ -209,24 +209,31 @@ async fn plan(AxState(st): AxState<Arc<State>>, Path(id): Path<String>) -> Respo
     }
 }
 
+fn check_update(u: &SessionUpdate) -> Option<Response> {
+    match u.mode.as_deref() {
+        None | Some("Observe") | Some("Suggest") | Some("Enforce") => {}
+        Some(_) => return Some(bad("mode must be Observe, Suggest or Enforce")),
+    }
+    if u.budget_tokens.is_some_and(|b| b < 0) {
+        return Some(bad("budget_tokens must be >= 0 (0 = model default)"));
+    }
+    if let Some(w) = &u.weights {
+        let nums = [w.w_imp, w.w_rec, w.w_ref, w.w_task, w.w_sup, w.tau, w.summarize_threshold];
+        if nums.iter().any(|x| !x.is_finite()) || w.tau <= 0.0 {
+            return Some(bad("weights must be finite numbers and tau must be > 0"));
+        }
+    }
+    None
+}
+
 async fn update_session(
     AxState(st): AxState<Arc<State>>,
     Path(id): Path<String>,
     Json(u): Json<SessionUpdate>,
 ) -> Response {
     let Some(store) = &st.store else { return unavailable() };
-    match u.mode.as_deref() {
-        None | Some("Observe") | Some("Suggest") | Some("Enforce") => {}
-        Some(_) => return bad("mode must be Observe, Suggest or Enforce"),
-    }
-    if u.budget_tokens.is_some_and(|b| b < 0) {
-        return bad("budget_tokens must be >= 0 (0 = model default)");
-    }
-    if let Some(w) = &u.weights {
-        let nums = [w.w_imp, w.w_rec, w.w_ref, w.w_task, w.w_sup, w.tau, w.summarize_threshold];
-        if nums.iter().any(|x| !x.is_finite()) || w.tau <= 0.0 {
-            return bad("weights must be finite numbers and tau must be > 0");
-        }
+    if let Some(bad) = check_update(&u) {
+        return bad;
     }
     match store.update_session(&id, &u).await {
         Ok(true) => {
@@ -234,6 +241,43 @@ async fn update_session(
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(false) => not_found("session"),
+        Err(e) => internal(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct NewSession {
+    id: String,
+    #[serde(flatten)]
+    settings: SessionUpdate,
+}
+
+/// Create a session before its first request (idempotent), optionally with settings, so an
+/// SDK can set a budget or mode up front. An existing session just gets the settings applied.
+async fn create_session(AxState(st): AxState<Arc<State>>, Json(n): Json<NewSession>) -> Response {
+    let Some(store) = &st.store else { return unavailable() };
+    let id = n.id.trim();
+    if id.is_empty() || id.chars().count() > 200 || id.chars().any(char::is_control) {
+        return bad("id must be 1 to 200 characters, without control characters");
+    }
+    if let Some(bad) = check_update(&n.settings) {
+        return bad;
+    }
+    let res: anyhow::Result<bool> = async {
+        let created = store.ensure_session(id).await?;
+        store.update_session(id, &n.settings).await?;
+        Ok(created)
+    }
+    .await;
+    match res {
+        Ok(created) => {
+            plan_updated(&st, id);
+            (
+                if created { StatusCode::CREATED } else { StatusCode::OK },
+                Json(serde_json::json!({ "id": id, "created": created })),
+            )
+                .into_response()
+        }
         Err(e) => internal(e),
     }
 }

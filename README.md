@@ -16,6 +16,8 @@ It works with any agent framework without code changes: point the agent's base U
 - **Summaries.** Produced by a model you configure, cached by content hash, and generated in the background: a request never waits longer than `LOOM_SUMMARIZER_TIMEOUT_MS` (default 300 ms). A summary that is not ready is skipped for that call (the node is kept if it fits, else dropped) and used on the next one.
 - **Prompt-cache friendly.** Decisions for the part of the request that was already sent are repeated, so the provider's prompt cache stays valid, unless the budget forces changes.
 - **Knowledge graph you can edit.** Loom extracts what an agent has seen and done into entities (goal, files, symbols, commands, errors) and facts about them ("this file defines these functions", "this command failed with this error"), each linked to the context node it came from. In the Knowledge tab you can add, change, link and delete things and facts. Tick a fact to **send it to the model**: in Enforce mode it is appended as a `[loom notes]` block to the end of the last user message, so the provider's prompt cache for everything before it is untouched, and its tokens are taken from the budget. You can also **replace the text of a context node** (Context tab, "Edit text"); the original is kept and "Use the original again" restores it. Nothing you add or edit reaches the model outside Enforce mode.
+- **Metrics and traces.** `GET /metrics` serves Prometheus metrics (tokens requested and sent, tokens saved, proxy overhead, fail-open count, provider cache reads). Set `LOOM_OTLP_ENDPOINT` to export one OpenTelemetry span per chat request, using the GenAI semantic conventions, to Jaeger, Langfuse, Grafana Tempo or any OTLP collector.
+- **Python SDK** (`sdk/python`, no dependencies): `loom.wrap(anthropic.Anthropic(), session="refactor-auth")`, then `loom.set_budget`, `loom.pin`, `loom.add_rule`, `loom.remember`.
 - **Web UI** served by the same binary: sessions, context list with per-node controls (pin, importance, forced action, restore), plan preview, a context graph (a hub-and-spoke map of what the model sees, with blocks for your pins and rules, the prompt-cache prefix, the token budget, and older reads a newer read has replaced; plus a per-layer token breakdown and a per-turn timeline), rules editor, and a turn-to-turn diff. Updates arrive live over a WebSocket.
 
 Token counts are estimates (about 1 token per 4 characters). Plans use real summary sizes once a summary exists and estimates before that.
@@ -65,6 +67,7 @@ Requests appear in the UI as sessions. To name a session explicitly, send an `x-
 | `LOOM_SUMMARIZER_API_KEY` | unset | Key for the summarizer. If unset, the triggering request's own credentials are reused when the provider matches (held in memory only) |
 | `LOOM_SUMMARIZER_TIMEOUT_MS` | `300` | How long a request may wait for summaries |
 | `LOOM_SUMMARIZER_EXTRA` | unset | JSON merged into the summarizer request body (default for Qwen3 models: `{"reasoning_effort":"none"}`) |
+| `LOOM_OTLP_ENDPOINT` | unset | OTLP/HTTP collector base URL (for example `http://localhost:4318`); spans go to `/v1/traces`. The standard `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_SERVICE_NAME` also work |
 | `RUST_LOG` | `loom_server=info` | Log filter |
 
 ### Trying it with a local model
@@ -113,6 +116,8 @@ Prefer an instruct or coder model that does not "think" at length (for example `
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/sessions` | List sessions |
+| `POST /api/sessions` | Create a session before its first request (idempotent), optionally with `mode` and `budget_tokens` |
+| `GET /metrics` | Prometheus metrics |
 | `GET /api/sessions/{id}/nodes` | Nodes with status, score, tokens, controls |
 | `GET /api/sessions/{id}/graph` | Nodes and edges |
 | `GET /api/sessions/{id}/turns` | Request history: tokens the agent sent vs what the model received |
@@ -137,6 +142,7 @@ crates/
   loom-store/    SQLite persistence and migrations
   loom-server/   gateway, enforce pipeline, summarizer, control API, embedded UI, main binary
 ui/              React + Vite web UI
+sdk/python/      Python client (loom-sdk)
 examples/        agent.py: a small tool-using agent for trying Loom with any OpenAI-compatible model; sandbox.py: a disposable project to try it on; test_agent.py: tests for both
 ```
 
@@ -146,6 +152,7 @@ examples/        agent.py: a small tool-using agent for trying Loom with any Ope
 
 ```sh
 cargo test                 # Rust unit, property and integration tests
+python sdk/python/tests/test_unit.py   # SDK tests (LOOM_BIN=target/debug/loom adds the end-to-end ones)
 cd ui && npm run dev       # UI dev server on :5173, proxies /api and /ws to :7070
 cd ui && npm run typecheck && npm test   # UI type check and unit tests
 cargo clippy --all-targets -- -D warnings && cargo fmt --check   # what CI runs
@@ -170,6 +177,7 @@ Observe records in the background, so it barely touches the request. Enforce doe
 - The store holds **full prompts and tool outputs** in plain text in `loom.db`. Treat it as sensitive.
 - In Enforce mode Loom changes what the model sees. Dropped or summarized context can make an agent lose details; originals are never deleted from the store, and `Restore` or a pin brings a node back on the next call.
 - Facts you mark "send to the model" and text you replace are sent to the model provider in Enforce mode, like any other part of the request. Loom records the agent's own request, never the one it rewrote, so notes do not pile up in the history.
+- Exported traces carry the session name, model, token counts and the HTTP status, never prompts or replies.
 - Summaries are sent to the summarizer model, so they leave the machine if that model is remote.
 - Loom binds to `127.0.0.1` by default. The control API has **no authentication**, so do not expose it to a network you do not trust.
 - API keys are passed through to the upstream and never written to disk.

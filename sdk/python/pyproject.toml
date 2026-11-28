@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "loom-sdk"
+version = "0.1.0"
+description = "Python client for Loom, the control plane for agent context"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "AGPL-3.0-only" }
+dependencies = []
+keywords = ["llm", "agents", "context", "proxy"]
+classifiers = [
+  "License :: OSI Approved :: GNU Affero General Public License v3",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Libraries",
+]
+
+[project.urls]
+Homepage = "https://github.com/AdityaShome/Loom"
+
+[tool.setuptools]
+packages = ["loom"]
