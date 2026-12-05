@@ -4,6 +4,8 @@ A control plane for agent context. Loom sits between an agent and its model API,
 
 It works with any agent framework without code changes: point the agent's base URL at Loom.
 
+**Try it without installing anything:** the [interactive demo](https://weft-plane.github.io/Loom-guide/demo/) runs Loom's real web UI and planner in your browser with a sample session (for illustration only). The [setup guide](https://weft-plane.github.io/Loom-guide/) walks through installing the real thing.
+
 > **Status: early.** Loom records and visualizes context, plans what to keep, summarize or drop, and (in **Enforce** mode) rewrites requests to match the plan before they are sent. Every session starts in **Observe** mode, where the model always receives the original request. Enforce has only been tried against small local models so far.
 
 ## Functions
