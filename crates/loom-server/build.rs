@@ -10,7 +10,21 @@ fn npm(ui: &Path, args: &[&str]) -> bool {
     Command::new(program).args(args).current_dir(ui).status().map(|s| s.success()).unwrap_or(false)
 }
 
+/// Give the Windows executable the Loom icon (and a name in the file's properties). Never fails the build.
+fn windows_icon() {
+    println!("cargo:rerun-if-changed=assets/loom.ico");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let mut res = winresource::WindowsResource::new();
+    res.set_icon("assets/loom.ico").set("ProductName", "Loom").set("FileDescription", "Loom: a control plane for agent context");
+    if let Err(e) = res.compile() {
+        println!("cargo:warning=could not add the Windows icon: {e}");
+    }
+}
+
 fn main() {
+    windows_icon();
     println!("cargo:rerun-if-env-changed=LOOM_SKIP_UI_BUILD");
     println!("cargo:rerun-if-changed=../../ui/dist/index.html");
 
