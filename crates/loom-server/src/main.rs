@@ -23,6 +23,40 @@ Then point an agent at it: ANTHROPIC_BASE_URL=http://localhost:7070, or OPENAI_B
 Web UI: http://localhost:7070   Metrics: http://localhost:7070/metrics
 ";
 
+/// True when Windows made this console just for us (the program was double-clicked, not started from a
+/// terminal). Then nobody can read an error once the window closes, and a browser should be opened.
+#[cfg(windows)]
+fn double_clicked() -> bool {
+    extern "system" {
+        fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+    }
+    let mut list = [0u32; 4];
+    // SAFETY: `list` is valid for the 4 entries we say it holds.
+    unsafe { GetConsoleProcessList(list.as_mut_ptr(), 4) == 1 }
+}
+#[cfg(not(windows))]
+fn double_clicked() -> bool {
+    false
+}
+
+/// Print an error and leave. A double-clicked window waits for Enter so the message can be read.
+fn die(msg: &str, code: i32) -> ! {
+    eprintln!("loom: {msg}");
+    if double_clicked() {
+        eprintln!("
+Press Enter to close this window.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+    std::process::exit(code);
+}
+
+fn open_browser(url: &str) {
+    #[cfg(windows)]
+    let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    #[cfg(not(windows))]
+    let _ = url;
+}
+
 #[tokio::main]
 async fn main() {
     if let Some(arg) = std::env::args().nth(1) {
@@ -57,15 +91,11 @@ async fn main() {
 
     let auth = match loom_server::auth::Auth::from_env() {
         Ok(a) => a,
-        Err(e) => {
-            eprintln!("loom: {e}");
-            std::process::exit(2);
-        }
+        Err(e) => die(&e.to_string(), 2),
     };
     let allow_insecure = std::env::var("LOOM_ALLOW_INSECURE").is_ok_and(|v| matches!(v.as_str(), "1" | "true" | "yes"));
     if let Err(e) = loom_server::auth::check_bind(listen, &auth, allow_insecure) {
-        eprintln!("loom: {e}");
-        std::process::exit(2);
+        die(&e.to_string(), 2);
     }
     if !listen.ip().is_loopback() && !auth.enabled() {
         tracing::warn!(%listen, "listening beyond loopback with no authentication (LOOM_ALLOW_INSECURE is set)");
@@ -103,8 +133,21 @@ async fn main() {
         state = state.with_otlp(cfg);
     }
     let app = gateway::router(Arc::new(state));
-    let listener = tokio::net::TcpListener::bind(listen).await.expect("bind");
+    let listener = match tokio::net::TcpListener::bind(listen).await {
+        Ok(l) => l,
+        Err(e) => die(
+            &format!("cannot listen on {listen}: {e}. Is another Loom already running there? Close it, or set LOOM_LISTEN to another port."),
+            1,
+        ),
+    };
     tracing::info!(%listen, %anthropic, %openai, "loom listening");
+    let url = format!("http://{}", if listen.ip().is_unspecified() { format!("localhost:{}", listen.port()) } else { listen.to_string() });
+    println!("
+Loom is running. Open {url} in your browser. Close this window (or press Ctrl+C) to stop it.
+");
+    if double_clicked() {
+        open_browser(&url);
+    }
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
