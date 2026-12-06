@@ -5,3 +5,11 @@ ui/dist/*
 !ui/dist/.gitkeep
 __pycache__/
 *.pyc
+
+# local secrets and settings: never commit
+.env
+.env.local
+
+# release builds and archives: published as GitHub Release assets, never committed
+dist-release/
+*.zip

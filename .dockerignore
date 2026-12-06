@@ -9,3 +9,5 @@ image.png
 loom-architecture.md
 **/__pycache__
 **/proptest-regressions
+.env
+.env.*
