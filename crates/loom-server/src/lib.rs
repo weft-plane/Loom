@@ -7,4 +7,5 @@ pub mod knowledge_api;
 pub mod learning_api;
 pub mod summarizer;
 pub mod telemetry;
+pub mod tutorial;
 pub mod ui;

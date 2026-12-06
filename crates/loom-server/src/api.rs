@@ -39,6 +39,7 @@ pub fn routes() -> Router<Arc<State>> {
         .route("/api/rules/{id}", put(update_rule).delete(delete_rule))
         .merge(crate::knowledge_api::routes())
         .merge(crate::learning_api::routes())
+        .merge(crate::tutorial::routes())
 }
 
 async fn turns(AxState(st): AxState<Arc<State>>, Path(id): Path<String>) -> Response {
@@ -404,6 +405,8 @@ async fn patch_node(AxState(st): AxState<Arc<State>>, Path(id): Path<String>, Js
     };
     match store.patch_node(&id, &p).await {
         Ok(Some(session)) => {
+            // The tutorial's demo session is for touring: clicking in it teaches Loom nothing.
+            let before = before.filter(|_| !crate::tutorial::is_tutorial(&session));
             if let (Some(c), Some((_, f))) = (choice, before) {
                 if let Err(e) = store.record_choice(&session, &id, c, &f).await {
                     tracing::debug!(error = %e, "could not record the choice");
@@ -422,7 +425,7 @@ async fn restore_node(AxState(st): AxState<Arc<State>>, Path(id): Path<String>) 
     let before = store.choice_context(&id).await.ok().flatten();
     match store.restore_node(&id).await {
         Ok(Some(session)) => {
-            if let Some((_, f)) = before {
+            if let Some((_, f)) = before.filter(|_| !crate::tutorial::is_tutorial(&session)) {
                 if let Err(e) = store.record_choice(&session, &id, loom_store::Choice::Restore, &f).await {
                     tracing::debug!(error = %e, "could not record the choice");
                 }
