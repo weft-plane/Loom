@@ -216,8 +216,10 @@ def run_tool(root: str, name: str, args: dict, allow_write: bool = False, allow_
 # ------------------------------------------------------------------ talking to the model
 
 
-def chat(base_url: str, model: str, session: str, messages: list, tools: list, extra: dict) -> dict:
-    body = json.dumps({"model": model, "messages": messages, "tools": tools, "stream": False, **extra}).encode()
+def chat(base_url: str, model: str, session: str, messages: list, tools: list, extra: dict, max_tokens: int = 0) -> dict:
+    # Hosted APIs reserve (and may bill against) the model's maximum output unless told otherwise.
+    cap = {"max_tokens": max_tokens} if max_tokens else {}
+    body = json.dumps({"model": model, "messages": messages, "tools": tools, "stream": False, **cap, **extra}).encode()
     req = urllib.request.Request(
         base_url.rstrip("/") + "/chat/completions",
         data=body,
@@ -266,6 +268,7 @@ def main() -> None:
     ap.add_argument("--session", default="qwen-demo", help="session name shown in the Loom UI")
     ap.add_argument("--root", default=".", help="project directory the tools may read (and write, with --allow-write)")
     ap.add_argument("--max-steps", type=int, default=15)
+    ap.add_argument("--max-tokens", type=int, default=0, help="cap on tokens the model may write per reply (0 = the server's default). Set this on hosted APIs: some reserve the model's maximum output and refuse when your credit is small.")
     ap.add_argument("--allow-write", action="store_true", help="enable write_file and edit_file")
     ap.add_argument("--allow-run", action="store_true", help="enable run_command (git, cargo and npm checks only)")
     ap.add_argument("--yes", action="store_true", help="do not ask before each write or command")
@@ -287,7 +290,7 @@ def main() -> None:
     print(f"tools: {', '.join(t['function']['name'] for t in tools)}  |  root: {root}")
 
     for step in range(1, a.max_steps + 1):
-        msg = chat(a.base_url, a.model, a.session, messages, tools, extra)["choices"][0]["message"]
+        msg = chat(a.base_url, a.model, a.session, messages, tools, extra, a.max_tokens)["choices"][0]["message"]
         calls = msg.get("tool_calls") or []
         messages.append({k: v for k, v in msg.items() if k in ("role", "content", "tool_calls") and v is not None})
         if not calls:
