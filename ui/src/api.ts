@@ -148,6 +148,16 @@ export type Knowledge = {
   edited_nodes: string[];
 };
 export type NodeDetail = NodeRow & { content: string; override: string | null };
+export type TutorialReplay = {
+  mode: string;
+  budget_tokens: number;
+  asked_tokens: number;
+  sent_tokens: number;
+  messages_before: number;
+  messages_after: number;
+  dropped: number;
+  summarized: number;
+};
 export type MatchResult = { count: number; tokens: number; ids: string[] };
 
 /** The access token, kept for this browser tab only (never in a long-lived store). */
@@ -208,6 +218,9 @@ export const api = {
   turns: (id: string) => call<Turn[]>("GET", `/api/sessions/${enc(id)}/turns`),
   diff: (id: string, a: number, b: number) => call<Diff>("GET", `/api/sessions/${enc(id)}/diff/${a}/${b}`),
   plan: (id: string) => call<PlanResponse>("GET", `/api/sessions/${enc(id)}/plan`),
+  tutorialDemo: () => call<{ session: string; created: boolean }>("POST", "/api/tutorial/demo", {}),
+  tutorialReplay: (budget_tokens = 600) => call<TutorialReplay>("POST", "/api/tutorial/demo/replay", { budget_tokens }),
+  tutorialRemove: () => call<void>("DELETE", "/api/tutorial/demo"),
   learning: () => call<Learning>("GET", "/api/learning"),
   applyLearning: (session?: string) => call<Applied>("POST", "/api/learning/apply", session ? { session } : {}),
   forgetChoices: () => call<void>("DELETE", "/api/learning"),

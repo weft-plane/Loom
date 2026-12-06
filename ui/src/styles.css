@@ -259,3 +259,41 @@ button:disabled { opacity: 0.5; cursor: default; }
 .tokengate h2 { margin: 0; font-size: 18px; }
 .tokengate label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .tokengate input { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+
+/* guided tour */
+.top { align-items: center; }
+.tour-open { margin-left: auto; padding: 4px 12px; border: 1px solid var(--accent); border-radius: 14px; background: transparent; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
+.tour-open:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tour-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.tour-banner span { flex: 1; min-width: 240px; }
+.tour-banner button { padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.tour-banner button.primary, .tour button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tour { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
+.tour-dim { position: fixed; inset: 0; background: rgba(2, 6, 15, 0.55); }
+.tour-spot { position: fixed; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(2, 6, 15, 0.6); outline: 2px solid var(--accent); transition: top .18s, left .18s, width .18s, height .18s; }
+.tour-spot.pulse { animation: tourpulse 1.4s ease-in-out infinite; }
+@keyframes tourpulse { 0%, 100% { outline-color: var(--accent); } 50% { outline-color: #facc15; outline-width: 4px; } }
+@media (prefers-reduced-motion: reduce) { .tour-spot, .tour-spot.pulse { transition: none; animation: none; } }
+.tour-card { position: fixed; width: min(380px, calc(100vw - 24px)); max-height: calc(100vh - 28px); overflow: auto; pointer-events: auto; padding: 14px 16px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45); }
+.tour-card h3 { margin: 8px 0 6px; font-size: 16px; }
+.tour-card p { margin: 6px 0; font-size: 13.5px; line-height: 1.5; }
+.tour-card code { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: 12px; }
+.tour-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tour-count { color: var(--muted); font-size: 11.5px; }
+.tour-x { border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.tour-progress { height: 3px; border-radius: 2px; background: var(--line); margin-top: 6px; }
+.tour-progress i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.tour-hint { color: var(--accent); font-weight: 600; }
+.tour-missing { padding: 6px 8px; border-radius: 6px; background: var(--warn-bg); }
+.tour-note { padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tour-nav { display: flex; gap: 8px; margin-top: 10px; }
+.tour-nav .tour-next { margin-left: auto; }
+.tour-card button { padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.tour-card button:disabled { opacity: 0.45; cursor: default; }
+.tour-card .tour-act { border-color: var(--accent); }
+.tour-menu { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); max-height: 260px; overflow: auto; }
+.tour-menu h4 { margin: 8px 0 2px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.tour-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 3px 6px; font-size: 12.5px; }
+.tour-menu button:hover { background: var(--line); }
+.tour-menu button.here { color: var(--accent); font-weight: 600; }
+.tour-menu .restart { margin-top: 8px; color: var(--accent); }
