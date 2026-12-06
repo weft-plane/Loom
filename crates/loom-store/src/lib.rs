@@ -518,6 +518,29 @@ impl Store {
         Ok(true)
     }
 
+    /// Remove a session and everything recorded for it. Not exposed as a general API: the tutorial
+    /// uses it to clear its demo.
+    pub async fn delete_session(&self, id: &str) -> Result<()> {
+        let _guard = self.write.lock().await;
+        let mut tx = self.pool.begin().await?;
+        for sql in [
+            "DELETE FROM edges WHERE from_id IN (SELECT id FROM nodes WHERE session_id = ?1) OR to_id IN (SELECT id FROM nodes WHERE session_id = ?1)",
+            "DELETE FROM snapshots WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?1)",
+            "DELETE FROM turns WHERE session_id = ?1",
+            "DELETE FROM kg_facts WHERE session_id = ?1",
+            "DELETE FROM kg_entities WHERE session_id = ?1",
+            "DELETE FROM user_choices WHERE session_id = ?1",
+            "DELETE FROM rules WHERE session_id = ?1",
+            "DELETE FROM nodes WHERE session_id = ?1",
+            "UPDATE sessions SET parent_id = NULL WHERE parent_id = ?1",
+            "DELETE FROM sessions WHERE id = ?1",
+        ] {
+            sqlx::query(sql).bind(id).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Tokens in the newest request of each session: (as the agent sent it, as the model got it).
     pub async fn latest_request_tokens(&self) -> Result<std::collections::HashMap<String, (i64, i64)>> {
         let rows = sqlx::query(
