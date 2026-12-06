@@ -17,7 +17,9 @@ fn windows_icon() {
         return;
     }
     let mut res = winresource::WindowsResource::new();
-    res.set_icon("assets/loom.ico").set("ProductName", "Loom").set("FileDescription", "Loom: a control plane for agent context");
+    res.set_icon("assets/loom.ico")
+        .set("ProductName", "Loom")
+        .set("FileDescription", "Loom: a control plane for agent context");
     if let Err(e) = res.compile() {
         println!("cargo:warning=could not add the Windows icon: {e}");
     }

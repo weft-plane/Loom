@@ -43,8 +43,7 @@ fn double_clicked() -> bool {
 fn die(msg: &str, code: i32) -> ! {
     eprintln!("loom: {msg}");
     if double_clicked() {
-        eprintln!("
-Press Enter to close this window.");
+        eprintln!("\nPress Enter to close this window.");
         let _ = std::io::stdin().read_line(&mut String::new());
     }
     std::process::exit(code);
@@ -141,10 +140,11 @@ async fn main() {
         ),
     };
     tracing::info!(%listen, %anthropic, %openai, "loom listening");
-    let url = format!("http://{}", if listen.ip().is_unspecified() { format!("localhost:{}", listen.port()) } else { listen.to_string() });
-    println!("
-Loom is running. Open {url} in your browser. Close this window (or press Ctrl+C) to stop it.
-");
+    let url = format!(
+        "http://{}",
+        if listen.ip().is_unspecified() { format!("localhost:{}", listen.port()) } else { listen.to_string() }
+    );
+    println!("\nLoom is running. Open {url} in your browser. Close this window (or press Ctrl+C) to stop it.\n");
     if double_clicked() {
         open_browser(&url);
     }
