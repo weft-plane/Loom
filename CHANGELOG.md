@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
+- Prebuilt binaries for Linux (x86_64) and macOS (arm64, x86_64), alongside Windows.
 - Multi-agent view: sub-agent sessions linked to a parent (`x-loom-parent-session`, `x-loom-agent`), shown as a tree in the session list and an Agents tab.
 - Learns the scoring weights from your pins, restores and forced actions (suggest, then apply to a session or as the default).
 - Relevance by meaning with an optional embeddings model (`LOOM_EMBEDDINGS_MODEL`), and `Similar` edges between nodes that say the same thing.
