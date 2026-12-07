@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Release assets are now named without the version (`loom-<os>.zip`/`.tar.gz`), so `releases/latest/download/...` links stay valid across releases.
+
 ## 0.1.1
 
 - Prebuilt binaries for Linux (x86_64) and macOS (arm64, x86_64), alongside Windows.

@@ -65,17 +65,21 @@ jobs:
       - name: Package
         shell: bash
         run: |
+          # The extracted folder is versioned for clarity, but the archive itself is NOT -
+          # the guide site links to a stable "loom-<os>.zip/.tar.gz" name via
+          # releases/latest/download/... so those links never go stale across releases.
           dir="loom-$GITHUB_REF_NAME-${{ matrix.name }}"
+          asset="loom-${{ matrix.name }}"
           mkdir "$dir"
           cp README.md LICENSE "$dir/"
           if [ "$RUNNER_OS" = "Windows" ]; then
             cp target/release/loom.exe "$dir/"
-            7z a "$dir.zip" "$dir"
-            echo "ASSET=$dir.zip" >> "$GITHUB_ENV"
+            7z a "$asset.zip" "$dir"
+            echo "ASSET=$asset.zip" >> "$GITHUB_ENV"
           else
             cp target/release/loom "$dir/"
-            tar czf "$dir.tar.gz" "$dir"
-            echo "ASSET=$dir.tar.gz" >> "$GITHUB_ENV"
+            tar czf "$asset.tar.gz" "$dir"
+            echo "ASSET=$asset.tar.gz" >> "$GITHUB_ENV"
           fi
       - name: Checksum
         shell: bash
