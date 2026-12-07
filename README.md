@@ -5,7 +5,7 @@ A control plane for agent context. Loom sits between an agent and its model API,
 > **Status: early preview.** Every session starts in **Observe** mode, where the model always receives the original request. **Enforce** has only been tried on small local models and `gpt-4o` through OpenRouter.
 
 **Try it:** [interactive demo](https://weft-plane.github.io/Loom-guide/demo/) (in your browser, nothing to install) and the [setup guide](https://weft-plane.github.io/Loom-guide/).
-**Download (Windows):** [loom.zip](https://github.com/weft-plane/Loom/releases/latest/download/loom.zip). Unzip it, double-click `loom.exe`, open <http://localhost:7070>. macOS and Linux: build from source (below).
+**Download:** prebuilt binaries for [Windows, macOS and Linux](https://github.com/weft-plane/Loom/releases/latest) — grab the archive for your OS, unzip/untar it, run `loom.exe` (Windows) or `./loom` (macOS/Linux), then open <http://localhost:7070>. Or build from source (below).
 
 ## What it does
 
